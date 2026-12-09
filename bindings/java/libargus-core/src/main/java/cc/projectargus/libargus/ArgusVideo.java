@@ -193,6 +193,7 @@ public final class ArgusVideo extends ArgusNativeResource {
                     item.update(null, null);
                     return false; // EOF
                 } else {
+                    item.update(null, null);
                     ArgusNativeException.checkStatus(res, "argus_video_read_next");
                     return false;
                 }

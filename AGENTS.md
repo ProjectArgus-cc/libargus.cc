@@ -44,7 +44,7 @@ Modifications to `libargus` must never break the execution contracts relied upon
 ```text
 libargus/
 ├── CMakeLists.txt                   # Layer-0 C++17 build, portable ISA flags & SHA-pinned FetchContent
-├── version.txt                      # Single source of truth for semantic version (2.4.0)
+├── version.txt                      # Single source of truth for semantic version (2.5.0)
 ├── include/
 │   └── libargus.h                   # Master C ABI stable layout & export definitions
 ├── src/
@@ -59,18 +59,25 @@ libargus/
 │   └── jni/
 │       └── argus_jni.cc             # Unified JNI bridge compiled directly into libargus
 ├── bindings/java/
-│   ├── libargus-common/             # Shared JDK 17+ (--release 17) records, validation, SPI & drivers
+│   ├── libargus-common/             # Shared JDK 17+ (--release 17) records, security, audio, text, validation & SPI
 │   │   └── src/main/java/cc/projectargus/libargus/
 │   │       ├── ArgusSamplerConfig.java, ArgusPerfTimings.java, ArgusBuildInfo.java
 │   │       ├── ArgusGenerationResult.java, ArgusLogLevel.java, ArgusLogCallback.java, ArgusNativeException.java
+│   │       ├── audio/
+│   │       │   └── ArgusAudioCodec.java            # Pure-Java RIFF/WAVE, PCM, Kaiser-sinc resampler & Whisper padding
+│   │       ├── security/
+│   │       │   └── ArgusMediaSecurity.java         # Zero-Trust Base64, SSRF/UNC & realpath confinement policy
+│   │       ├── text/
+│   │       │   ├── ArgusStopSequenceDetector.java  # Sliding prefix holdback stop-sequence matcher
+│   │       │   ├── ArgusThinkingParser.java        # BPE-boundary-safe reasoning-trace FST
+│   │       │   └── ArgusUtf8StreamDecoder.java     # Stateful multi-byte UTF-8 streaming decoder
 │   │       ├── internal/
 │   │       │   ├── AbstractNativeResource.java     # ReentrantReadWriteLock handle lease base
 │   │       │   ├── ArgusCommonValidation.java      # Shared KV constants, slice & slot bounds checks
 │   │       │   ├── ArgusNativeLoader.java          # SPI + path/env native library loader
 │   │       │   ├── ArgusSequenceSlotPool.java      # Thread-safe BitSet sequence slot lease pool
-│   │       │   ├── ArgusStopSequenceDetector.java  # Sliding prefix holdback stop-sequence matcher
 │   │       │   ├── ArgusTextGenerator.java         # Unified generate, generateUntil, multimodal & extractEmbeddings
-│   │       │   └── ArgusUtf8StreamDecoder.java     # Stateful multi-byte UTF-8 streaming decoder
+│   │       │   └── ArgusStopSequenceDetector.java / ArgusUtf8StreamDecoder.java (@Deprecated 2.x forwarding shims)
 │   │       └── spi/
 │   │           ├── NativeLibraryProvider.java      # Platform SPI interface
 │   │           └── AbstractNativeLibraryProvider.java # DRY classpath extraction base class
@@ -93,8 +100,9 @@ libargus/
 │   │       ├── LibArgusChatModel.java, LibArgusStreamingChatModel.java
 │   │       ├── LibArgusEmbeddingModel.java, LibArgusTokenCountEstimator.java
 │   │       ├── LibArgusAudioTranscriptionModel.java, LibArgusTextToSpeechModel.java
-│   │       ├── LibArgusChatFormatter.java, LibArgusChatSupport.java, LibArgusMediaSupport.java
-│   │       └── LibArgusThinkingParser.java, LibArgusAudioCodec.java
+│   │       └── LibArgusChatFormatter.java, LibArgusChatSupport.java, LibArgusMediaSupport.java
+│   ├── libargus-test-fixtures/      # Published JDK 17+ (--release 17) pure-java.base synthetic neural/media fixtures
+│   ├── libargus-doctest-harness/    # Internal unpublished Markdown doctest runner (excluded from publishing)
 │   └── libargus-native-*/           # 8 platform SPI runtime classifier modules (--release 17)
 ├── tests/                           # C++17 CTest integration, media & concurrency suites
 └── scripts/
@@ -104,10 +112,12 @@ libargus/
 ```
 
 ### Java Module Compilation Rules
-* **`:libargus-common` (`--release 17`):** Contains zero Panama (`java.lang.foreign.*`) or JNI `native` method declarations. Houses all shared records, builders, validation helpers, `AbstractNativeResource`, `ArgusSequenceSlotPool`, `ArgusStopSequenceDetector`, `ArgusTextGenerator`, `ArgusUtf8StreamDecoder`, `ArgusNativeLoader`, and SPI contracts (`NativeLibraryProvider`, `AbstractNativeLibraryProvider`).
+* **`:libargus-common` (`--release 17`):** Contains zero Panama (`java.lang.foreign.*`), JNI `native`, or `java.desktop` declarations. Houses shared records/builders, public companion primitives (`security.ArgusMediaSecurity`, `audio.ArgusAudioCodec`, `text.{ArgusThinkingParser, ArgusStopSequenceDetector, ArgusUtf8StreamDecoder}`), internal plumbing (`AbstractNativeResource`, `ArgusCommonValidation`, `ArgusNativeLoader`, `ArgusSequenceSlotPool`, `ArgusTextGenerator`, `@Deprecated` 2.x forwarding shims), and SPI contracts (`NativeLibraryProvider`, `AbstractNativeLibraryProvider`).
 * **`:libargus-core` (`--release 22`):** Uses Project Panama FFM (`MemorySegment`, `Arena`, `Linker`) while supporting primitive array and slice convenience overloads for API parity with `:libargus-jni`.
 * **`:libargus-jni` (`--release 17`):** Uses standard JNI (`long` native handles, `DirectByteBuffer`, and primitive array/slice overloads) for JDK 17+ and Android API 26+ runtimes.
 * **`:libargus-langchain4j` (`--release 17`):** Implements LangChain4j `1.23.0` (`ChatModel`, `StreamingChatModel`, `EmbeddingModel`, `AudioTranscriptionModel`, `TextToSpeechModel`, `TokenCountEstimator`) using only the binding-neutral `cc.projectargus.libargus.*` Java surface, compiling against `:libargus-jni` (`compileOnly`) so consumers can supply either `:libargus-core` or `:libargus-jni` at runtime.
+* **`:libargus-test-fixtures` (`--release 17`, published):** Pure-`java.base` deterministic synthetic neural and media fixture generators (`cc.projectargus.libargus.testfixtures.ArgusSyntheticTestFixtures`) with zero `java.desktop` dependencies (Android API 26+ compatible).
+* **`:libargus-doctest-harness` (`--release 17`, internal unpublished):** Houses `ArgusDocSnippetRunner` (`javax.tools` in-memory Markdown doctest engine) and repo-root resolution; explicitly excluded from `publishedJavaModules` in `build.gradle.kts` and `scripts/release/catalog.py`.
 * **100% Subsystem Parity Rule:** Every public class (`ArgusBackend`, `ArgusModel`, `ArgusContext`, `ArgusContextConfig`, `ArgusAudioContext`, `ArgusMultimodalContext`, `ArgusBitmap`, `ArgusVideo`, `ArgusVideoItem`, `ArgusInputChunks`, `ArgusAbortFlag`) lives in package `cc.projectargus.libargus` in both `:libargus-core` and `:libargus-jni`. Any new high-level convenience API added to one binding module **must** be added to the other and tested in [`ArgusDifferentialEquivalenceTest`](bindings/java/libargus-jni/src/test/java/cc/projectargus/libargus/ArgusDifferentialEquivalenceTest.java).
 
 ---
@@ -275,13 +285,13 @@ cmake --build build -j4 > /tmp/cmake_build.log 2>&1
 ctest --test-dir build --output-on-failure > /tmp/ctest.log 2>&1
 ```
 
-### 6.3 Run Java Unit & Integration Suites (`:libargus-common`, `:libargus-core`, `:libargus-jni`)
+### 6.3 Run Java Unit, Fixture, Integration & Doctest Suites
 ```bash
-# Fast unit test pass for shared common internals (no native binary required):
-./gradlew :libargus-common:test -PskipCMake=true > /tmp/test_common.log 2>&1
+# Fast pure-Java unit test pass for shared common & synthetic fixtures (no native binary required):
+./gradlew :libargus-common:test :libargus-test-fixtures:test -PskipCMake=true > /tmp/test_common.log 2>&1
 
-# Full Panama FFM + JNI + Differential Equivalence integration suite against libargus_test.so:
-./gradlew :libargus-common:test :libargus-core:test :libargus-jni:test \
+# Full Panama FFM + JNI + Differential Equivalence + LangChain4j + 28-snippet Doctest suite against libargus_test.so:
+./gradlew :libargus-common:test :libargus-test-fixtures:test :libargus-core:test :libargus-jni:test :libargus-langchain4j:test \
   -PskipCMake=true -PnativeTesting=true \
   -PnativePath="$PWD/build/lib/libargus_test.so" -PtestJdk=22 > /tmp/test_java.log 2>&1
 ```
@@ -315,7 +325,7 @@ The fault-injection runner [`scripts/release/mutation_check.py`](scripts/release
 ## 8. AI Assistant Constraints & Handoff Protocols
 
 1. **Never Guess:** Inspect [`include/libargus.h`](include/libargus.h), [`src/argus_abi.h`](src/argus_abi.h), [`src/argus_internal.h`](src/argus_internal.h), and [`ArgusLayouts.java`](bindings/java/libargus-core/src/main/java/cc/projectargus/libargus/internal/ArgusLayouts.java) directly whenever struct layouts, return codes, or handle lifecycles are in question.
-2. **Maintain Single-Source Version Synchronization (`version.txt` & `include/libargus.h`):** To step the project version, update [`/version.txt`](version.txt) at the repository root and the matching `@version` Doxygen tag in [`include/libargus.h`](include/libargus.h) (verified by [`scripts/release/preflight.py`](scripts/release/preflight.py)). CMake and Gradle read [`version.txt`](version.txt) automatically; never hardcode drifting version literals in build files or source code.
+2. **Maintain Single-Source Version & Changelog Synchronization (`version.txt`, `include/libargus.h`, `CHANGELOG.md`):** To step the project version, update [`/version.txt`](version.txt), the matching `@version` Doxygen tag in [`include/libargus.h`](include/libargus.h), and prepend a `## [<version>]` section to [`CHANGELOG.md`](CHANGELOG.md) (all verified by [`scripts/release/preflight.py`](scripts/release/preflight.py), and automatically published in GitHub Release bodies by [`scripts/release/publish.py`](scripts/release/publish.py)). CMake and Gradle read [`version.txt`](version.txt) automatically; never hardcode drifting version literals in build files or source code.
 3. **Enforce Vendor Pin & Supply-Chain Discipline:** Never introduce floating git branches or unpinned tags in `CMakeLists.txt` (`FetchContent`) or `.github/workflows/*.yml`. All upstream commits, SHA-256 archive digests, and GitHub Action SHAs are verified by [`scripts/release/pins.py`](scripts/release/pins.py).
 4. **Isolate Test Observer Hooks (`ARGUS_TESTING`):** Concurrency and fault-injection observer symbols (`argus_test_*`) must only compile when `-DARGUS_TESTING=ON` (`libargus_test.so`) and must never leak into production `libargus` release binaries.
 5. **Eliminate Duplication Immediately (`:libargus-common` First):** Keep the codebase strictly **DRY** on the first pass—consolidate shared records, slot pools, text/UTF-8 streaming drivers, SPI loaders, and bounds validation into `:libargus-common` (`--release 17`) rather than duplicating logic across `:libargus-core`, `:libargus-jni`, or `:libargus-native-*`.

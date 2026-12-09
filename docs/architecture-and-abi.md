@@ -91,12 +91,12 @@ Total Struct Byte Size: 56 bytes (0 implicit padding holes)
 
 `libargus` is engineered for zero per-token Java heap allocations on steady-state `MemorySegment` / `DirectByteBuffer` decode and persistent-sampler paths after JIT warmup. Off-path setup, model loading, string conversions (`generate(...)`), and multimodal container parsing allocate standard JVM or native memory as needed.
 
-You can measure per-call Java heap allocation rates on your target JDK using [`scripts/AllocationProbe.java`](../scripts/AllocationProbe.java):
+You can measure per-call Java heap allocation rates on your target JDK (covering steady-state decode, persistent sampling, and recycled `ArgusVideoItem` streaming) using [`scripts/AllocationProbe.java`](../scripts/AllocationProbe.java):
 
 ```bash
 java --enable-native-access=ALL-UNNAMED \
   -Dcc.projectargus.libargus.path="$PWD/build/lib/libargus.so" \
-  -cp bindings/java/libargus-common/build/libs/libargus-common-2.4.0.jar:bindings/java/libargus-core/build/libs/libargus-core-2.4.0.jar \
+  -cp bindings/java/libargus-common/build/libs/libargus-common-2.5.0.jar:bindings/java/libargus-core/build/libs/libargus-core-2.5.0.jar \
   scripts/AllocationProbe.java tests/data
 ```
 

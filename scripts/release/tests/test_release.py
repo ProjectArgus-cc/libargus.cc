@@ -14,7 +14,8 @@ from zipfile import ZipFile, ZipInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from candidate import build, verify, stage_natives
-from catalog import ROOT, modules, targets, version
+from catalog import ROOT, java_modules, modules, targets, version
+from changelog import extract_release_notes, MAX_RELEASE_NOTES_CHARS
 from destinations import Central, credential, packages
 from destinations import GitHub
 from http_transport import Transport, HTTPFailure
@@ -44,7 +45,7 @@ def fixture(root):
         info = {'target': row['id'], 'sha256': digest(dest / row['library']), 'features': row['mask'],
                 'build': {'source': SOURCE, 'version': v, 'cpu_baseline': row['baseline'], 'abi_header_sha256': '0' * 64}}
         (dest / 'native.json').write_text(json.dumps(info))
-    java_mods = {'libargus-common', 'libargus-core', 'libargus-jni', 'libargus-langchain4j'}
+    java_mods = set(java_modules())
     for module in modules():
         dest = maven / 'cc/projectargus' / module / v; dest.mkdir(parents=True)
         for suffix in ('', '-sources', '-javadoc'):
@@ -81,7 +82,10 @@ class CandidateTests(unittest.TestCase):
     def seal(self): build(self.maven, self.natives, self.candidate, SOURCE, development=True)
     def test_sealed_roundtrip_and_mutation(self):
         stage_natives(self.natives, self.root / 'bindings'); self.seal()
-        manifest = verify(self.candidate, False); self.assertEqual(len(manifest['assets']), 44)
+        manifest = verify(self.candidate, False)
+        self.assertEqual(len(manifest['assets']), len(modules()) * 3 + len(targets()))
+        self.assertIn('libargus-test-fixtures', java_modules())
+        self.assertNotIn('libargus-doctest-harness', modules())
         with self.assertRaisesRegex(ValueError, 'signed release'): verify(self.candidate)
         payload = self.candidate / manifest['assets'][0]
         with payload.open('r+b') as f: f.seek(20); f.write(b'X')
@@ -523,6 +527,74 @@ class RecoveryTests(unittest.TestCase):
         publish_yml = (ROOT / '.github/workflows/publish.yml').read_text(encoding='utf-8')
         self.assertIn('group: release-publish-global', publish_yml)
         self.assertIn('cancel-in-progress: false', publish_yml)
+
+    def test_changelog_release_notes_extraction_and_preflight_validation(self):
+        # Live repo CHANGELOG.md must contain a valid entry for version.txt
+        live_notes = extract_release_notes(version(), ROOT / 'CHANGELOG.md')
+        self.assertIsNotNone(live_notes)
+        self.assertIn('### Added', live_notes)
+        self.assertNotIn('## [2.4.0]', live_notes)
+        preflight_module.validate_changelog_entry(ROOT)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'version.txt').write_text('2.5.0\n', encoding='utf-8')
+            cl = root / 'CHANGELOG.md'
+            cl.write_text(
+                '# Changelog\n\n## [2.5.0] - 2026-12-09\n\n### Added\n- Feature X\n\n---\n\n'
+                '## [2.4.0] - 2026-11-15\n\n- Old\n\n[2.5.0]: https://example.invalid/compare\n',
+                encoding='utf-8'
+            )
+            extracted = extract_release_notes('2.5.0', cl)
+            self.assertEqual(extracted, '### Added\n- Feature X')
+            self.assertIsNone(extract_release_notes('9.9.9', cl))
+            preflight_module.validate_changelog_entry(root)
+
+            # Missing version entry fails preflight when CHANGELOG.md exists
+            (root / 'version.txt').write_text('2.6.0\n', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'CHANGELOG.md is missing'):
+                preflight_module.validate_changelog_entry(root)
+
+            # Spoofed argus-state marker inside changelog notes is rejected
+            cl.write_text('## [2.6.0]\n\nBad <!-- argus-state {} -->\n', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'argus-state'):
+                extract_release_notes('2.6.0', cl)
+
+            # Oversized notes exceeding GitHub release body budget are rejected
+            cl.write_text('## [2.6.0]\n\n' + ('x' * (MAX_RELEASE_NOTES_CHARS + 1)) + '\n', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'exceed limit'):
+                extract_release_notes('2.6.0', cl)
+
+    def test_github_release_body_preserves_notes_and_state_marker_across_transitions(self):
+        calls = []
+        class FakeTransport:
+            def request(self, method, url, auth, payload=None):
+                calls.append((method, url, payload))
+                if method == 'GET' and '/releases?' in url:
+                    return []
+                if method == 'POST' and url.endswith('/releases'):
+                    return {'id': 77, 'draft': True, 'tag_name': payload['tag_name'], 'body': payload['body']}
+                return {'id': 77}
+
+        notes = '### Added\n- First-class `libargus-test-fixtures` artifact'
+        gh = GitHub(FakeTransport(), 'ProjectArgus-cc/libargus.cc', 'tok', notes=notes)
+        rel, state = gh.release('v2.5.0', SOURCE, 'cand-sha')
+        self.assertIn(notes, rel['body'])
+        self.assertIn('<!-- argus-state ', rel['body'])
+
+        state['central'] = 'PUBLISHED'
+        gh.save(rel, state)
+        patch_body = calls[-1][2]['body']
+        self.assertIn(notes, patch_body)
+        self.assertIn('"central": "PUBLISHED"', patch_body)
+
+        gh.expose(rel, state, tag='v2.5.0')
+        expose_body = calls[-1][2]['body']
+        self.assertIn(notes, expose_body)
+        self.assertIn('<!-- argus-state ', expose_body)
+
+        with self.assertRaisesRegex(ValueError, 'argus-state'):
+            GitHub(FakeTransport(), 'ProjectArgus-cc/libargus.cc', 'tok', notes='<!-- argus-state {} -->')
 
 if __name__ == '__main__': unittest.main()
 

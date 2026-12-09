@@ -21,10 +21,16 @@ def _parse_semver(tag):
     return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
 
 class GitHub:
-    def __init__(self, transport, repository, token):
+    def __init__(self, transport, repository, token, notes=None):
         if not re.fullmatch(r'[\w.-]+/[\w.-]+', repository) or not token: raise ValueError('Missing GitHub publication configuration')
+        if notes is not None:
+            if '<!-- argus-state' in notes:
+                raise ValueError('Release notes must not contain internal argus-state marker')
+            if len(notes) > 60_000:
+                raise ValueError('Release notes exceed maximum GitHub release body budget')
         self.http = transport; self.repo = repository; self.auth = 'Bearer ' + token
         self.api = 'https://api.github.com/repos/' + repository
+        self.notes = notes.strip() if notes and notes.strip() else None
     def request(self, method, path, payload=None):
         return self.http.request(method, self.api + path, self.auth, payload)
     def _list_releases(self):
@@ -48,16 +54,21 @@ class GitHub:
             return release, state
         state = {'schema': 1, 'candidate': identity, 'source': source, 'central': 'not_started', 'packages': 'not_started'}
         release = self.request('POST', '/releases', {'tag_name': tag, 'target_commitish': source,
-            'name': tag, 'draft': True, 'body': self.body(state)})
+            'name': tag, 'draft': True, 'body': self.body(state, self.notes)})
         return release, state
     @staticmethod
-    def body(state):
-        return ('Validated native builds and isolated JVM classifier checks for all eight targets. '
-                'CPU/media execution is tested; feature masks do not establish accelerator device execution.\n\n'
-                'Publication state: Central ' + state['central'] + '; GitHub Packages ' + state['packages'] + '.\n\n'
-                '<!-- argus-state ' + json.dumps(state, sort_keys=True) + ' -->')
+    def body(state, notes=None):
+        provenance = ('Validated native builds and isolated JVM classifier checks for all eight targets. '
+                      'CPU/media execution is tested; feature masks do not establish accelerator device execution.\n\n'
+                      'Publication state: Central ' + state['central'] + '; GitHub Packages ' + state['packages'] + '.\n\n'
+                      '<!-- argus-state ' + json.dumps(state, sort_keys=True) + ' -->')
+        if notes and notes.strip():
+            if '<!-- argus-state' in notes:
+                raise ValueError('Release notes must not contain internal argus-state marker')
+            return notes.strip() + '\n\n---\n\n' + provenance
+        return provenance
     def save(self, release, state):
-        self.request('PATCH', '/releases/' + str(release['id']), {'body': self.body(state)})
+        self.request('PATCH', '/releases/' + str(release['id']), {'body': self.body(state, self.notes)})
     def assets(self, release, directory, manifest):
         paths = manifest['assets'] + ['manifest.json', 'checksums.txt']
         expected = {p.split('/')[-1]: directory / p for p in paths}
@@ -97,7 +108,7 @@ class GitHub:
                     break
         else:
             make_latest = 'false'
-        payload = {'draft': False, 'body': self.body(state), 'make_latest': make_latest}
+        payload = {'draft': False, 'body': self.body(state, self.notes), 'make_latest': make_latest}
         if tag: payload['tag_name'] = tag
         self.request('PATCH', '/releases/' + str(release['id']), payload)
 

@@ -1325,6 +1325,7 @@ public class ArgusBindingsTest {
             // Post-close calls must throw IllegalStateException
             assertThrows(IllegalStateException.class, () -> item.update(MemorySegment.NULL, "after close"));
             assertThrows(IllegalStateException.class, item::bitmap);
+            assertThrows(IllegalStateException.class, item::takeBitmap);
             assertThrows(IllegalStateException.class, item::text);
 
             // Concurrency validation with active item
@@ -1356,6 +1357,56 @@ public class ArgusBindingsTest {
 
             concurrentItem.close();
             assertTrue(concurrentItem.isClosed());
+
+            // Ownership transfer via takeBitmap() with live native bitmaps
+            byte[] rgb = new byte[4 * 4 * 3];
+            ArgusBitmap bmp1 = ArgusBitmap.fromRgb(4, 4, rgb);
+            ArgusBitmap bmp2 = ArgusBitmap.fromRgb(4, 4, rgb);
+            ArgusBitmap taken1 = null;
+            try (ArgusVideoItem transferItem = new ArgusVideoItem()) {
+                assertNull(transferItem.takeBitmap());
+                transferItem.update(bmp1.unsafeBorrowedHandle(), "frame-1");
+                taken1 = transferItem.takeBitmap();
+                assertNotNull(taken1);
+                assertNull(transferItem.bitmap(), "takeBitmap() must clear internal bitmap reference");
+                assertNull(transferItem.takeBitmap(), "Second takeBitmap() on same frame must return null");
+
+                // Replacing frame & closing item must NOT close the transferred bitmap
+                transferItem.update(bmp2.unsafeBorrowedHandle(), "frame-2");
+                assertFalse(taken1.isClosed(), "Advancing ArgusVideoItem must not close taken bitmap");
+                taken1.setMergeable(true);
+
+                // Atomic move under concurrency: exactly one thread claims bmp2
+                ExecutorService raceExec = Executors.newFixedThreadPool(4);
+                CountDownLatch raceLatch = new CountDownLatch(1);
+                java.util.concurrent.atomic.AtomicInteger winners = new java.util.concurrent.atomic.AtomicInteger(0);
+                AtomicReference<ArgusBitmap> claimed = new AtomicReference<>();
+                for (int i = 0; i < 4; i++) {
+                    raceExec.submit(() -> {
+                        try {
+                            raceLatch.await();
+                            ArgusBitmap b = transferItem.takeBitmap();
+                            if (b != null) {
+                                winners.incrementAndGet();
+                                claimed.set(b);
+                            }
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                        }
+                    });
+                }
+                raceLatch.countDown();
+                raceExec.shutdown();
+                assertTrue(raceExec.awaitTermination(5, TimeUnit.SECONDS));
+                assertEquals(1, winners.get(), "Exactly one thread must win atomic takeBitmap() transfer");
+                assertNotNull(claimed.get());
+                claimed.get().close();
+            } finally {
+                if (taken1 != null) {
+                    assertFalse(taken1.isClosed(), "Closing ArgusVideoItem must not close transferred bitmap");
+                    taken1.close();
+                }
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             fail("Interrupted during concurrency test");

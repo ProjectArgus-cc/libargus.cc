@@ -16,22 +16,22 @@
 ### Option A — Server / Desktop (JDK 22+ with Project Panama FFM)
 ```kotlin
 dependencies {
-    implementation("cc.projectargus:libargus-langchain4j:2.4.0")
-    implementation("cc.projectargus:libargus-core:2.4.0")
+    implementation("cc.projectargus:libargus-langchain4j:2.5.0")
+    implementation("cc.projectargus:libargus-core:2.5.0")
 
     // Zero-config native binary extraction for your target OS/CPU/GPU:
-    runtimeOnly("cc.projectargus:libargus-native-linux-cuda:2.4.0")
+    runtimeOnly("cc.projectargus:libargus-native-linux-cuda:2.5.0")
 }
 ```
 
 ### Option B — JDK 17 / 21 LTS or Android (Standard JNI)
 ```kotlin
 dependencies {
-    implementation("cc.projectargus:libargus-langchain4j:2.4.0")
-    implementation("cc.projectargus:libargus-jni:2.4.0")
+    implementation("cc.projectargus:libargus-langchain4j:2.5.0")
+    implementation("cc.projectargus:libargus-jni:2.5.0")
 
     // Choose your platform runtime classifier (e.g., Linux CPU, macOS Metal, Windows Vulkan):
-    runtimeOnly("cc.projectargus:libargus-native-linux-cpu:2.4.0")
+    runtimeOnly("cc.projectargus:libargus-native-linux-cpu:2.5.0")
 }
 ```
 
@@ -231,10 +231,10 @@ public class EmbeddingRagExample {
 When `.mmprojPath(...)` is configured on `LibArgusChatModel` or `LibArgusStreamingChatModel`, `UserMessage` instances containing `ImageContent`, `AudioContent`, and `VideoContent` are automatically projected via `ArgusMultimodalContext` in-process (with bounded `.videoFps(...)` and `.maxVideoFrames(...)` extraction for video streams).
 
 > [!IMPORTANT]
-> **Zero-Trust Media Sandbox Policy:**
-> * **Inline Binary / Base64 (`ImageContent` / `AudioContent` / `VideoContent`):** Enabled by default and guarded by a pre-decode `.maxMediaBytes(...)` cap (default `64 MiB`) prior to Java heap allocation.
-> * **Remote URLs (`http://`, `https://`):** Unconditionally rejected to prevent Server-Side Request Forgery (SSRF).
-> * **Local `file:` URIs:** Rejected by default unless confined to a canonical sandbox directory via `.allowedMediaRoot(Path)` (which resolves `toRealPath()` to block `../` traversal and symlink escapes) or explicitly enabled via `.allowLocalFileMedia(true)`.
+> **Zero-Trust Media Sandbox Policy (`cc.projectargus.libargus.security.ArgusMediaSecurity`):**
+> * **Inline Binary / Base64 (`ImageContent` / `AudioContent` / `VideoContent`):** Enabled by default and guarded by exact zero-allocation pre-decode `.maxMediaBytes(...)` sizing (default `64 MiB`) prior to Java heap allocation.
+> * **Remote URLs & UNC/SMB Paths:** Non-`file://` schemes (`http://`, `https://`, `ftp://`), remote/UNC authorities (`file://host/share`), queries, fragments, and raw UNC paths (`\\host\share`) are unconditionally rejected to prevent SSRF and SMB NTLM leaks.
+> * **Local `file:` URIs:** Rejected by default unless confined to a canonical sandbox directory via `.allowedMediaRoot(Path)` (verified via `toRealPath()`, TOCTOU-hardened bounded `NOFOLLOW_LINKS` reads, and CWE-209 redacted `SecurityException` messages) or explicitly enabled via `.allowLocalFileMedia(true)`.
 
 ```java
 // snippet-id: multimodal-vision-audio
@@ -334,7 +334,7 @@ public class SharedModelExample {
 
 ## 7. In-Process Speech Synthesis (TTS) & Whisper Transcription (ASR)
 
-`LibArgusTextToSpeechModel` (`TextToSpeechModel`) synthesizes canonical `audio/wav` payloads via Speech-LLM + WavTokenizer vocoder DSP, while `LibArgusAudioTranscriptionModel` (`AudioTranscriptionModel`) decodes multi-rate/multi-channel RIFF/WAVE or raw PCM audio on Android and desktop/server JVMs without `javax.sound.sampled` and transcribes via `ArgusAudioContext` (Whisper).
+`LibArgusTextToSpeechModel` (`TextToSpeechModel`) synthesizes canonical `audio/wav` payloads via Speech-LLM + WavTokenizer vocoder DSP (with explicit numeric seeds `<= 0` requesting random `LLAMA_DEFAULT_SEED` sampling and non-numeric voice names hashing deterministically into `[1, Integer.MAX_VALUE]`), while `LibArgusAudioTranscriptionModel` (`AudioTranscriptionModel`) delegates RIFF/WAVE + raw PCM decoding, Kaiser-windowed sinc 16 kHz resampling, and sub-1.0s silence padding to public [`ArgusAudioCodec`](../bindings/java/libargus-common/src/main/java/cc/projectargus/libargus/audio/ArgusAudioCodec.java) on Android and desktop/server JVMs without `javax.sound.sampled`.
 
 ```java
 // snippet-id: speech-tts-and-whisper-asr
@@ -386,7 +386,7 @@ public class SpeechPipelineExample {
 
 | Capability | Builder / Request API | Architectural Behavior |
 | :--- | :--- | :--- |
-| **`<think>` Reasoning Traces** | `.returnThinking(true)` (`false` by default) | Separates `<think>...</think>` (and prompt-suffixed `<think>`) via `LibArgusThinkingParser` into `AiMessage.thinking()` and `onPartialThinking(...)` with zero BPE tag-fragment leaks. |
+| **`<think>` Reasoning Traces** | `.returnThinking(true)` (`false` by default) | Separates `<think>...</think>` (and prompt-suffixed `<think>`) via public `cc.projectargus.libargus.text.ArgusThinkingParser` into `AiMessage.thinking()` and `onPartialThinking(...)` with zero BPE tag-fragment leaks. |
 | **Observability Listeners** | `.addListener(ChatModelListener)` / `.addListener(EmbeddingModelListener)` | Invokes LangChain4j `onRequest`, `onResponse` (with `modelName` & `TokenUsage`), and `onError` hooks across sync, streaming, and async execution. |
 | **GPU-Pinned Async & Reactive `Flow.Publisher`** | `.asyncExecutor(Executor)` (`null` by default) | Enables `chatAsync(...)`, `embedAsync(...)`, and demand-aware `StreamingChatModel.chat(ChatRequest)` (`Flow.Publisher<ChatModelStreamingEvent>`) with `Subscription.cancel()` wired into `ArgusAbortFlag`. Intentionally throws/emits `AsyncNotSupportedException` when unset rather than defaulting to `ForkJoinPool.commonPool()`, preserving CUDA thread-local (`cublasHandle_t`) carrier affinity. |
 | **Asymmetric & Matryoshka Embeddings** | `EmbeddingRequest.builder().inputType(QUERY \| DOCUMENT).dimensions(d)` | Selects `.queryPrefix(...)` vs. `.documentPrefix(...)` per request (or per `TextSegment` via `argus.embedding_type`) and slices + L2-renormalizes Matryoshka vectors in `[1, nEmbd]`. |

@@ -9,6 +9,8 @@ import cc.projectargus.libargus.ArgusModel;
 import cc.projectargus.libargus.ArgusMultimodalContext;
 import cc.projectargus.libargus.ArgusSamplerConfig;
 import cc.projectargus.libargus.internal.ArgusCommonValidation;
+import cc.projectargus.libargus.security.ArgusMediaSecurity;
+import cc.projectargus.libargus.text.ArgusThinkingParser;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.model.chat.Capability;
 import dev.langchain4j.model.chat.StreamingChatModel;
@@ -233,7 +235,7 @@ public final class LibArgusStreamingChatModel implements StreamingChatModel, Aut
             }
 
             final String effectivePrompt;
-            final LibArgusThinkingParser thinkingParser;
+            final ArgusThinkingParser thinkingParser;
             final Consumer<String> onPiece;
             final ArgusGenerationResult result;
 
@@ -286,7 +288,7 @@ public final class LibArgusStreamingChatModel implements StreamingChatModel, Aut
                 );
             }
 
-            LibArgusThinkingParser.ParsedOutput parsedThinking =
+            ArgusThinkingParser.ParsedOutput parsedThinking =
                 thinkingParser != null ? thinkingParser.finish() : null;
             String effectiveModelName = LibArgusChatSupport.resolveModelName(modelName, params, model);
             ChatResponse response = LibArgusChatSupport.buildChatResponse(
@@ -315,7 +317,7 @@ public final class LibArgusStreamingChatModel implements StreamingChatModel, Aut
         }
     }
 
-    private LibArgusThinkingParser createStreamingThinkingParser(
+    private ArgusThinkingParser createStreamingThinkingParser(
         String effectivePrompt,
         StreamingChatResponseHandler handler,
         StreamingHandle handle,
@@ -325,8 +327,8 @@ public final class LibArgusStreamingChatModel implements StreamingChatModel, Aut
         if (!returnThinking) {
             return null;
         }
-        boolean promptEndsWithOpenThink = LibArgusThinkingParser.promptEndsWithOpenThinkTag(effectivePrompt);
-        return new LibArgusThinkingParser(promptEndsWithOpenThink, (chunk, isThinking) -> {
+        boolean promptEndsWithOpenThink = ArgusThinkingParser.promptEndsWithOpenTag(effectivePrompt);
+        return new ArgusThinkingParser(promptEndsWithOpenThink, (chunk, isThinking) -> {
             if (handle.isCancelled() || chunk.isEmpty()) {
                 return;
             }
@@ -339,7 +341,7 @@ public final class LibArgusStreamingChatModel implements StreamingChatModel, Aut
     }
 
     private static Consumer<String> createPieceConsumer(
-        LibArgusThinkingParser thinkingParser,
+        ArgusThinkingParser thinkingParser,
         StreamingChatResponseHandler handler,
         StreamingHandle handle,
         PartialResponseContext partialResponseCtx
@@ -633,7 +635,7 @@ public final class LibArgusStreamingChatModel implements StreamingChatModel, Aut
         private boolean multimodalUseGpu = true;
         private Path allowedMediaRoot;
         private boolean allowLocalFileMedia = false;
-        private long maxMediaBytes = LibArgusMediaSupport.DEFAULT_MAX_MEDIA_BYTES;
+        private long maxMediaBytes = ArgusMediaSecurity.DEFAULT_MAX_MEDIA_BYTES;
         private float videoFps = LibArgusMediaSupport.DEFAULT_VIDEO_FPS;
         private long videoTimestampIntervalMs = LibArgusMediaSupport.DEFAULT_VIDEO_TIMESTAMP_INTERVAL_MS;
         private int maxVideoFrames = LibArgusMediaSupport.DEFAULT_MAX_VIDEO_FRAMES;

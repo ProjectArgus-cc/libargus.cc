@@ -12,6 +12,12 @@ project(":libargus-jni").projectDir = file("bindings/java/libargus-jni")
 include("libargus-langchain4j")
 project(":libargus-langchain4j").projectDir = file("bindings/java/libargus-langchain4j")
 
+include("libargus-test-fixtures")
+project(":libargus-test-fixtures").projectDir = file("bindings/java/libargus-test-fixtures")
+
+include("libargus-doctest-harness")
+project(":libargus-doctest-harness").projectDir = file("bindings/java/libargus-doctest-harness")
+
 include("libargus-native-linux-cpu")
 project(":libargus-native-linux-cpu").projectDir = file("bindings/java/libargus-native-linux-cpu")
 

@@ -12,13 +12,13 @@ Masks are checked against the C ABI: CPU 1, CUDA 3, ROCm 5, Vulkan 9, Metal 17.
 
 One candidate contains:
 
-- Twelve Maven modules (`libargus-common`, `libargus-core`, `libargus-jni`,
-  `libargus-langchain4j`, and eight native classifiers), each with runtime,
+- Thirteen Maven modules (`libargus-common`, `libargus-core`, `libargus-jni`,
+  `libargus-langchain4j`, `libargus-test-fixtures`, and eight native classifiers), each with runtime,
   sources and Javadoc JARs, POM and Gradle module metadata. Release finalization
   adds detached signatures and MD5/SHA-1/SHA-256/SHA-512 sidecars. Mutable
   repository-level `maven-metadata.xml` is not part of this versioned payload.
 - `central-bundle.zip`, containing that exact finalized Maven tree.
-- 36 public JAR exports and eight uniquely named native ZIPs. Every native ZIP
+- 39 public JAR exports and eight uniquely named native ZIPs. Every native ZIP
   contains the binary embedded in its corresponding classifier JAR.
 - `manifest.json`, a complete file inventory with sizes, streaming SHA-256
   hashes, source/version, native build identities and public asset paths. It is
@@ -26,11 +26,12 @@ One candidate contains:
 - `checksums.txt`, covering public distributables and the manifest, and a public
   signing certificate retained with the internal candidate.
 
-GitHub receives exactly **46 assets**: 36 JARs, eight native ZIPs, the manifest and
+GitHub receives exactly **49 assets**: 39 JARs, eight native ZIPs, the manifest and
 checksums. Generated GitHub source archives are outside this contract. Every
 final verifier receipt names the same manifest, common JAR, core JAR, jni JAR,
-langchain4j JAR, classifier JAR and loaded native digest, provider, build/ABI
-identity and exact feature masks.
+classifier JAR and loaded native digest, provider, build/ABI identity and exact
+feature masks (while `manifest.json` cryptographically binds all 13 modules,
+including `libargus-langchain4j` and `libargus-test-fixtures`).
 GPU classifier loading proves compiled support; it does not prove device inference.
 
 ## Validation and construction
@@ -82,7 +83,7 @@ python3 -m pip install PyYAML==6.0.2
 python3 scripts/release/pins.py
 bash scripts/release/lint_workflows.sh
 python3 -m unittest discover -s scripts/release/tests -v
-python3 scripts/release/preflight.py v2.4.0
+python3 scripts/release/preflight.py v2.5.0
 # With downloaded native-<catalog-id> artifact directories:
 python3 scripts/release/candidate.py stage native-binaries
 ./gradlew publishAllPublicationsToCandidateRepository -PskipCMake=true
@@ -93,8 +94,11 @@ python3 scripts/release/verify_classifier.py candidate linux-amd64-cpu \
   receipts/linux-amd64-cpu.json --development
 ```
 
-Preflight requires a clean checkout of the existing tag and exact agreement with
-`version.txt` and `include/libargus.h`. It also inspects the Git tag ref object
+Preflight requires a clean checkout of the existing tag, exact agreement with
+`version.txt` and `include/libargus.h`, and a non-empty `## [<version>]` section
+in `CHANGELOG.md` (which `publish.py` automatically includes in the GitHub
+Release body alongside the machine-readable `<!-- argus-state ... -->` marker).
+It also inspects the Git tag ref object
 (`tag_type`: `annotated` vs `lightweight`, `tag_signed`: embedded PGP/SSH
 signature presence; set `REQUIRE_SIGNED_TAG=1` to enforce signed annotated tags).
 Maintainers should create release tags as signed or annotated tags (`git tag -s`

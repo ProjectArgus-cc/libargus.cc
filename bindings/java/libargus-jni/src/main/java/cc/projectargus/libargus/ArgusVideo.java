@@ -117,6 +117,7 @@ public final class ArgusVideo extends ArgusJniResource {
                     item.update(0L, null);
                     return false;
                 } else {
+                    item.update(0L, null);
                     ArgusNativeException.checkStatus(res, "argus_video_read_next");
                     return false;
                 }

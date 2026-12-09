@@ -11,10 +11,10 @@ On Linux, Windows, and macOS running JDK 17+, pair `libargus-jni` with one of th
 
 ```kotlin
 dependencies {
-    implementation("cc.projectargus:libargus-jni:2.4.0")
+    implementation("cc.projectargus:libargus-jni:2.5.0")
 
     // Automatic SPI extraction (choose cpu, cuda, rocm, vulkan, or macos-metal):
-    runtimeOnly("cc.projectargus:libargus-native-linux-cpu:2.4.0")
+    runtimeOnly("cc.projectargus:libargus-native-linux-cpu:2.5.0")
 }
 ```
 
@@ -23,13 +23,19 @@ On Android, add `libargus-jni` as an `implementation` dependency and place the c
 
 ```kotlin
 dependencies {
-    implementation("cc.projectargus:libargus-jni:2.4.0")
+    implementation("cc.projectargus:libargus-jni:2.5.0")
 
-    // Optional: LangChain4j 1.23.0 adapters (Chat, Streaming, Embeddings, Whisper ASR & TTS;
-    // uses a pure-Java RIFF/WAVE codec with zero javax.sound.sampled / java.desktop dependencies):
-    // implementation("cc.projectargus:libargus-langchain4j:2.4.0")
+    // Optional: LangChain4j 1.23.0 adapters (Chat, Streaming, Embeddings, Whisper ASR & TTS):
+    // implementation("cc.projectargus:libargus-langchain4j:2.5.0")
+
+    // Optional: Pure-java.base synthetic GGUF/Whisper/Omni/PNG/WAV/Y4M test fixtures (Android API 26+ safe):
+    // testImplementation("cc.projectargus:libargus-test-fixtures:2.5.0")
 }
 ```
+
+> [!TIP]
+> **100% Pure `java.base` Companion Primitives (Zero `java.desktop`):**
+> `libargus-common` (transitively included by `libargus-jni`) exports `ArgusAudioCodec` (RIFF/WAVE + Kaiser-sinc resampler + Whisper padding), `ArgusMediaSecurity` (Zero-Trust media sandbox), and `ArgusThinkingParser` / `ArgusUtf8StreamDecoder` / `ArgusStopSequenceDetector` with zero `javax.sound.sampled`, `java.awt`, or `javax.imageio` dependencies—running identically on Android API 26+ and desktop/server JVMs.
 
 Because `libargus` compiles both the C ABI and `Java_cc_projectargus_libargus_jni_ArgusJni_*` JNI symbols into the single `libargus.so` binary, Android's Bionic linker resolves `System.loadLibrary("argus")` directly from your APK's `jniLibs` directory with zero namespace collisions or temporary file extraction.
 

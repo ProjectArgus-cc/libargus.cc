@@ -4,6 +4,8 @@ import cc.projectargus.libargus.ArgusBitmap;
 import cc.projectargus.libargus.ArgusMultimodalContext;
 import cc.projectargus.libargus.ArgusNativeException;
 import cc.projectargus.libargus.ArgusVideo;
+import cc.projectargus.libargus.ArgusVideoItem;
+import cc.projectargus.libargus.security.ArgusMediaSecurity;
 import dev.langchain4j.data.audio.Audio;
 import dev.langchain4j.data.image.Image;
 import dev.langchain4j.data.message.AudioContent;
@@ -13,15 +15,11 @@ import dev.langchain4j.data.message.ImageContent;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.data.message.VideoContent;
 import dev.langchain4j.data.video.Video;
-import java.io.IOException;
 import java.net.URI;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -43,7 +41,7 @@ import java.util.Objects;
  */
 final class LibArgusMediaSupport {
 
-    static final long DEFAULT_MAX_MEDIA_BYTES = 64L * 1024L * 1024L; // 64 MiB
+    static final long DEFAULT_MAX_MEDIA_BYTES = ArgusMediaSecurity.DEFAULT_MAX_MEDIA_BYTES;
     static final float DEFAULT_VIDEO_FPS = 1.0f;
     static final long DEFAULT_VIDEO_TIMESTAMP_INTERVAL_MS = 1_000L;
     static final int DEFAULT_MAX_VIDEO_FRAMES = 16;
@@ -320,37 +318,17 @@ final class LibArgusMediaSupport {
         }
         byte[] binary = audio.binaryData();
         if (binary != null) {
-            if (binary.length == 0) {
-                throw new IllegalArgumentException(contentKind + " binaryData cannot be empty (0 bytes)");
-            }
-            if (binary.length > maxMediaBytes) {
-                throw new IllegalArgumentException(
-                    contentKind + " binaryData (" + binary.length +
-                    " bytes) exceeds maxMediaBytes limit (" + maxMediaBytes + " bytes)"
-                );
-            }
-            return binary;
+            return ArgusMediaSecurity.validateBinaryPayload(binary, maxMediaBytes, contentKind);
         }
         String base64 = audio.base64Data();
         if (base64 != null && !base64.isEmpty()) {
-            return decodeBoundedBase64(base64, maxMediaBytes, contentKind);
+            return ArgusMediaSecurity.decodeBoundedBase64(base64, maxMediaBytes, contentKind);
         }
         URI uri = audio.url();
         if (uri != null) {
-            Path realFilePath = resolveAuthorizedLocalFile(
+            return ArgusMediaSecurity.readAuthorizedLocalFileBytes(
                 uri, allowedMediaRoot, allowLocalFileMedia, maxMediaBytes, contentKind
             );
-            try {
-                byte[] fileBytes = Files.readAllBytes(realFilePath);
-                if (fileBytes.length == 0 || fileBytes.length > maxMediaBytes) {
-                    throw new IllegalArgumentException(
-                        contentKind + " file size (" + fileBytes.length + " bytes) must be in [1, " + maxMediaBytes + "]"
-                    );
-                }
-                return fileBytes;
-            } catch (IOException e) {
-                throw new IllegalArgumentException("Failed to read local audio file: " + realFilePath, e);
-            }
         }
         throw new IllegalArgumentException(
             contentKind + " must specify non-empty binaryData, base64Data, or a valid file:// URI"
@@ -382,23 +360,15 @@ final class LibArgusMediaSupport {
         String contentKind
     ) {
         if (binaryData != null) {
-            if (binaryData.length == 0) {
-                throw new IllegalArgumentException(contentKind + " binaryData cannot be empty (0 bytes)");
-            }
-            if (binaryData.length > maxMediaBytes) {
-                throw new IllegalArgumentException(
-                    contentKind + " binaryData (" + binaryData.length +
-                    " bytes) exceeds maxMediaBytes limit (" + maxMediaBytes + " bytes)"
-                );
-            }
+            ArgusMediaSecurity.validateBinaryPayload(binaryData, maxMediaBytes, contentKind);
             return loadBitmapFromBytes(mctx, binaryData, contentKind);
         }
         if (base64Data != null && !base64Data.isEmpty()) {
-            byte[] decoded = decodeBoundedBase64(base64Data, maxMediaBytes, contentKind);
+            byte[] decoded = ArgusMediaSecurity.decodeBoundedBase64(base64Data, maxMediaBytes, contentKind);
             return loadBitmapFromBytes(mctx, decoded, contentKind);
         }
         if (uri != null) {
-            Path realFilePath = resolveAuthorizedLocalFile(
+            Path realFilePath = ArgusMediaSecurity.resolveAuthorizedLocalFile(
                 uri, allowedMediaRoot, allowLocalFileMedia, maxMediaBytes, contentKind
             );
             ArgusBitmap bmp = ArgusBitmap.loadFile(mctx, realFilePath, false);
@@ -430,7 +400,6 @@ final class LibArgusMediaSupport {
         return bmp;
     }
 
-    @SuppressWarnings("deprecation") // Intentional: VideoItem.bitmap() retains independent ownership per frame in bitmaps list
     private static String readVideoFramesInto(
         ArgusMultimodalContext mctx,
         VideoContent vc,
@@ -459,11 +428,11 @@ final class LibArgusMediaSupport {
         final byte[] decodedBase64;
         final Path authorizedPath;
         if (video.base64Data() != null && !video.base64Data().isEmpty()) {
-            decodedBase64 = decodeBoundedBase64(video.base64Data(), maxMediaBytes, "VideoContent");
+            decodedBase64 = ArgusMediaSecurity.decodeBoundedBase64(video.base64Data(), maxMediaBytes, "VideoContent");
             authorizedPath = null;
         } else if (video.url() != null) {
             decodedBase64 = null;
-            authorizedPath = resolveAuthorizedLocalFile(
+            authorizedPath = ArgusMediaSecurity.resolveAuthorizedLocalFile(
                 video.url(), allowedMediaRoot, allowLocalFileMedia, maxMediaBytes, "VideoContent"
             );
         } else {
@@ -476,20 +445,19 @@ final class LibArgusMediaSupport {
         int framesExtracted = 0;
         try (ArgusVideo av = decodedBase64 != null
                 ? ArgusVideo.loadBuffer(mctx, decodedBase64, videoFps, videoTimestampIntervalMs)
-                : ArgusVideo.loadFile(mctx, authorizedPath, videoFps, videoTimestampIntervalMs)) {
-            while (framesExtracted < maxVideoFrames) {
-                ArgusVideo.VideoItem item = av.readNext();
-                if (item == null) {
-                    break;
-                }
-                if (item.text() != null && !item.text().isEmpty()) {
-                    slotText.append(item.text().replace(
+                : ArgusVideo.loadFile(mctx, authorizedPath, videoFps, videoTimestampIntervalMs);
+             ArgusVideoItem item = new ArgusVideoItem()) {
+            while (framesExtracted < maxVideoFrames && av.readNext(item)) {
+                String itemText = item.text();
+                if (itemText != null && !itemText.isEmpty()) {
+                    slotText.append(itemText.replace(
                         LibArgusChatFormatter.MEDIA_MARKER,
                         LibArgusChatFormatter.ESCAPED_MEDIA_MARKER
                     ));
                 }
-                if (item.bitmap() != null) {
-                    outBitmaps.add(item.bitmap());
+                ArgusBitmap frame = item.takeBitmap();
+                if (frame != null) {
+                    outBitmaps.add(frame);
                     slotText.append(LibArgusChatFormatter.MEDIA_MARKER);
                     framesExtracted++;
                 }
@@ -502,30 +470,7 @@ final class LibArgusMediaSupport {
     }
 
     static byte[] decodeBoundedBase64(String rawBase64, long maxMediaBytes, String contentKind) {
-        String payload = rawBase64.trim();
-        int commaIdx = payload.indexOf(',');
-        if (commaIdx >= 0 && payload.substring(0, commaIdx).toLowerCase(Locale.ROOT).contains("base64")) {
-            payload = payload.substring(commaIdx + 1).trim();
-        }
-        // Pre-decode size bound check to prevent heap OOM amplification
-        long estimatedDecodedBytes = ((long) payload.length() * 3L) / 4L;
-        if (estimatedDecodedBytes > maxMediaBytes) {
-            throw new IllegalArgumentException(
-                contentKind + " Base64 payload (~" + estimatedDecodedBytes +
-                " bytes) exceeds maxMediaBytes limit (" + maxMediaBytes + " bytes)"
-            );
-        }
-        byte[] decoded = Base64.getMimeDecoder().decode(payload);
-        if (decoded.length == 0) {
-            throw new IllegalArgumentException(contentKind + " Base64 payload decoded to 0 bytes");
-        }
-        if (decoded.length > maxMediaBytes) {
-            throw new IllegalArgumentException(
-                contentKind + " decoded payload (" + decoded.length +
-                " bytes) exceeds maxMediaBytes limit (" + maxMediaBytes + " bytes)"
-            );
-        }
-        return decoded;
+        return ArgusMediaSecurity.decodeBoundedBase64(rawBase64, maxMediaBytes, contentKind);
     }
 
     static Path resolveAuthorizedLocalFile(
@@ -535,59 +480,8 @@ final class LibArgusMediaSupport {
         long maxMediaBytes,
         String contentKind
     ) {
-        String scheme = uri.getScheme();
-        if (scheme == null || !scheme.equalsIgnoreCase("file")) {
-            throw new IllegalArgumentException(
-                "Disallowed URI scheme '" + scheme + "' in " + contentKind +
-                ": remote network media fetches are prohibited (SSRF defense). Provide Base64 data or an authorized file:// URI."
-            );
-        }
-
-        if (allowedMediaRoot == null && !allowLocalFileMedia) {
-            throw new IllegalArgumentException(
-                "Local file:// media URIs are disabled by default for security in " + contentKind +
-                "; configure .allowedMediaRoot(Path) or .allowLocalFileMedia(true) on the model builder, or pass Base64 media content."
-            );
-        }
-
-        final Path realFilePath;
-        try {
-            realFilePath = Path.of(uri).toRealPath();
-        } catch (IOException | IllegalArgumentException e) {
-            throw new IllegalArgumentException("Failed to resolve local media file URI in " + contentKind + ": " + uri, e);
-        }
-
-        if (allowedMediaRoot != null) {
-            final Path realRoot;
-            try {
-                realRoot = allowedMediaRoot.toRealPath();
-            } catch (IOException e) {
-                throw new IllegalArgumentException("Failed to resolve allowedMediaRoot: " + allowedMediaRoot, e);
-            }
-            if (!realFilePath.startsWith(realRoot)) {
-                throw new SecurityException(
-                    "Local media file '" + realFilePath + "' escapes configured allowedMediaRoot '" + realRoot + "'"
-                );
-            }
-        }
-
-        if (!Files.isRegularFile(realFilePath)) {
-            throw new IllegalArgumentException(
-                contentKind + " URI must point to a regular file: " + realFilePath
-            );
-        }
-
-        final long fileSize;
-        try {
-            fileSize = Files.size(realFilePath);
-        } catch (IOException e) {
-            throw new IllegalArgumentException("Unable to read size of local media file: " + realFilePath, e);
-        }
-        if (fileSize <= 0 || fileSize > maxMediaBytes) {
-            throw new IllegalArgumentException(
-                contentKind + " file size (" + fileSize + " bytes) must be in [1, " + maxMediaBytes + "]"
-            );
-        }
-        return realFilePath;
+        return ArgusMediaSecurity.resolveAuthorizedLocalFile(
+            uri, allowedMediaRoot, allowLocalFileMedia, maxMediaBytes, contentKind
+        );
     }
 }

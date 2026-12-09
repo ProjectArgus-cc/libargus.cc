@@ -30,8 +30,8 @@ def native(output):
         def compile(): command(['cmake', '--build', 'build', '--target', 'test_concurrency', '-j4'], root, output / 'compile.log', timeout=1200)
         compile(); command(['build/bin/test_concurrency'], root, output / 'baseline.log')
         cases = [
-            ('projector-lock', 'src/argus_execution_lock.h', '    if (!lock.try_lock()) {', '    if (kind == 1) return lock;\n    if (!lock.try_lock()) {', 'gate_cv.wait_for'),
-            ('context-lock', 'src/argus_execution_lock.h', '    if (!lock.try_lock()) {', '    if (kind == 2) return lock;\n    if (!lock.try_lock()) {', 'gate_cv.wait_for'),
+            ('projector-lock', 'src/argus_execution_lock.h', '    if (!lock.try_lock()) {', '    if (kind == 1) return lock;\n    if (!lock.try_lock()) {', 'std::chrono::steady_clock::now() < deadline'),
+            ('context-lock', 'src/argus_execution_lock.h', '    if (!lock.try_lock()) {', '    if (kind == 2) return lock;\n    if (!lock.try_lock()) {', 'std::chrono::steady_clock::now() < deadline'),
             ('iterator-duplicate', 'src/argus_multimodal.cc', 'video->test_next++', 'video->test_next', 'values.insert(value).second'),
             ('iterator-drop', 'src/argus_multimodal.cc', '--video->test_remaining;', 'video->test_remaining -= 2;', 'values.size() == 100'),
             ('early-projector-free', 'src/argus_multimodal.cc', '    argus_multimodal_retain(mctx);', '    /* injected missing retain */', 'frees == 0'),

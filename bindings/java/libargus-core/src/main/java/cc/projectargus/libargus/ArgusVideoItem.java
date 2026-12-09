@@ -64,6 +64,30 @@ public final class ArgusVideoItem implements AutoCloseable {
     }
 
     /**
+     * Atomically transfers ownership of the current frame's {@link ArgusBitmap} to the caller
+     * and clears this item's reference so subsequent {@link ArgusVideo#readNext(ArgusVideoItem)}
+     * calls or {@link #close()} will not close the transferred bitmap.
+     *
+     * <p>The caller becomes solely responsible for closing the returned {@link ArgusBitmap}.
+     *
+     * @return the owned frame bitmap, or {@code null} if none is present or it was already taken
+     * @throws IllegalStateException if this item container is closed
+     */
+    public ArgusBitmap takeBitmap() {
+        lifecycleLock.writeLock().lock();
+        try {
+            if (closed) {
+                throw new IllegalStateException("ArgusVideoItem is closed");
+            }
+            ArgusBitmap owned = this.bitmap;
+            this.bitmap = null;
+            return owned;
+        } finally {
+            lifecycleLock.writeLock().unlock();
+        }
+    }
+
+    /**
      * Returns the timestamp text snippet, or null if this item contains a frame bitmap.
      *
      * @throws IllegalStateException if this item container is closed

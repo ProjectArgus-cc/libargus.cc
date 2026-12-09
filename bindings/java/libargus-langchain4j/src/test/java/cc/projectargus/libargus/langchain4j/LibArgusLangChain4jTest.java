@@ -5,7 +5,9 @@ import cc.projectargus.libargus.ArgusAudioContext;
 import cc.projectargus.libargus.ArgusBackend;
 import cc.projectargus.libargus.ArgusModel;
 import cc.projectargus.libargus.ArgusSamplerConfig;
-import cc.projectargus.libargus.testutil.ArgusSyntheticTestFixtures;
+import cc.projectargus.libargus.audio.ArgusAudioCodec;
+import cc.projectargus.libargus.testfixtures.ArgusSyntheticTestFixtures;
+import cc.projectargus.libargus.text.ArgusThinkingParser;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.data.audio.Audio;
 import dev.langchain4j.data.document.Metadata;
@@ -775,7 +777,7 @@ public class LibArgusLangChain4jTest {
         String raw = "  <think>\nStep 1 </not-think> Step 2\n</think>\nFinal visible answer!";
         StringBuilder streamedThinking = new StringBuilder();
         StringBuilder streamedVisible = new StringBuilder();
-        LibArgusThinkingParser parser = new LibArgusThinkingParser(false, (chunk, isThinking) -> {
+        ArgusThinkingParser parser = new ArgusThinkingParser(false, (chunk, isThinking) -> {
             assertFalse(chunk.contains("<think>"), "Open tag must never leak into chunks");
             assertFalse(chunk.contains("</think>"), "Close tag must never leak into chunks");
             if (isThinking) {
@@ -787,14 +789,14 @@ public class LibArgusLangChain4jTest {
         for (int i = 0; i < raw.length(); i++) {
             parser.accept(String.valueOf(raw.charAt(i)));
         }
-        LibArgusThinkingParser.ParsedOutput out = parser.finish();
+        ArgusThinkingParser.ParsedOutput out = parser.finish();
         assertEquals("Step 1 </not-think> Step 2\n", out.thinking());
         assertEquals("Final visible answer!", out.text());
         assertEquals(out.thinking(), streamedThinking.toString());
         assertEquals(out.text(), streamedVisible.toString());
 
         // 2. Unclosed <think> (e.g. maxOutputTokens truncation): flushes to thinking, text is "" (never null)
-        LibArgusThinkingParser.ParsedOutput truncated = LibArgusThinkingParser.parseComplete(
+        ArgusThinkingParser.ParsedOutput truncated = ArgusThinkingParser.parseComplete(
             "<think>\nCut off mid-thought </thi",
             false
         );
@@ -802,9 +804,9 @@ public class LibArgusLangChain4jTest {
         assertEquals("", truncated.text());
 
         // 3. Prompt-suffixed <think> (e.g. Qwen3 / DeepSeek R1 template ending with '<think>\n')
-        assertTrue(LibArgusThinkingParser.promptEndsWithOpenThinkTag("<|im_start|>assistant\n<think>\n"));
-        assertFalse(LibArgusThinkingParser.promptEndsWithOpenThinkTag("<|im_start|>assistant\n"));
-        LibArgusThinkingParser.ParsedOutput promptSuffixed = LibArgusThinkingParser.parseComplete(
+        assertTrue(ArgusThinkingParser.promptEndsWithOpenTag("<|im_start|>assistant\n<think>\n"));
+        assertFalse(ArgusThinkingParser.promptEndsWithOpenTag("<|im_start|>assistant\n"));
+        ArgusThinkingParser.ParsedOutput promptSuffixed = ArgusThinkingParser.parseComplete(
             "Chain of thought</think>\n42",
             true
         );
@@ -1204,19 +1206,19 @@ public class LibArgusLangChain4jTest {
         Files.createDirectories(allowedDir);
         Files.createDirectories(outsideDir);
 
-        // 1. Pure-Java LibArgusAudioCodec container/resampling verification (no javax.sound.sampled!)
+        // 1. Pure-Java ArgusAudioCodec container/resampling verification (no javax.sound.sampled!)
         float[] sine16k = new float[1600]; // 100ms @ 16kHz
         for (int i = 0; i < sine16k.length; i++) {
             sine16k[i] = (float) (0.5 * Math.sin(2.0 * Math.PI * 440.0 * i / 16000.0));
         }
-        byte[] wav16kBytes = LibArgusAudioCodec.encodeMonoPcm16Wav(sine16k, 16_000);
-        float[] decoded16k = LibArgusAudioCodec.decodeToMono16kHzPcm(wav16kBytes, "audio/wav", 1024 * 1024);
+        byte[] wav16kBytes = ArgusAudioCodec.encodeMonoPcm16Wav(sine16k, 16_000);
+        float[] decoded16k = ArgusAudioCodec.decodeToMono16kHzPcm(wav16kBytes, "audio/wav", 1024 * 1024);
         assertEquals(1600, decoded16k.length);
         assertArrayEquals(sine16k, decoded16k, 2e-4f);
 
         // Build a 48kHz stereo 32-bit IEEE float RIFF/WAVE container (4800 stereo frames = 100ms -> resampled to 1600 mono samples!)
         byte[] wav48kStereoFloat = buildStereoFloatWav(48_000, 4800);
-        float[] resampled = LibArgusAudioCodec.decodeToMono16kHzPcm(wav48kStereoFloat, "audio/wav", 1024 * 1024);
+        float[] resampled = ArgusAudioCodec.decodeToMono16kHzPcm(wav48kStereoFloat, "audio/wav", 1024 * 1024);
         assertEquals(1600, resampled.length, "48kHz stereo 100ms WAV must downmix and resample to 1600 mono samples at 16kHz");
 
         // Raw audio/L16 and audio/f32le support
@@ -1224,7 +1226,7 @@ public class LibArgusLangChain4jTest {
         for (int i = 0; i < 16; i++) {
             f32Buf.putFloat(0.25f);
         }
-        float[] rawF32 = LibArgusAudioCodec.decodeToMono16kHzPcm(f32Buf.array(), "audio/f32le", 1024);
+        float[] rawF32 = ArgusAudioCodec.decodeToMono16kHzPcm(f32Buf.array(), "audio/f32le", 1024);
         assertEquals(16, rawF32.length);
         assertEquals(0.25f, rawF32[0], 1e-6f);
 
@@ -1302,7 +1304,15 @@ public class LibArgusLangChain4jTest {
             assertEquals(1234, tts.resolveVoiceSeed("1234"));
             assertEquals(42, tts.resolveVoiceSeed(null));
             assertEquals(42, tts.resolveVoiceSeed("   "));
-            assertTrue(tts.resolveVoiceSeed("custom-voice-id") >= 0);
+            assertTrue(tts.resolveVoiceSeed("custom-voice-id") > 0);
+            // Regression fangs for hashCode() == Integer.MIN_VALUE and hashCode() == 0
+            assertEquals(Integer.MIN_VALUE, "polygenelubricants".hashCode());
+            assertEquals(0, "f5a5a608".hashCode());
+            assertEquals(1, tts.resolveVoiceSeed("polygenelubricants"));
+            assertEquals(1, tts.resolveVoiceSeed("f5a5a608"));
+            // Explicit numeric <= 0 still preserves intentional random-seed request
+            assertEquals(0, tts.resolveVoiceSeed("0"));
+            assertEquals(-1, tts.resolveVoiceSeed("-1"));
 
             TextToSpeechResponse speechResp = tts.synthesize(
                 TextToSpeechRequest.builder().text("Synthesize speech locally").voice("athena").build()

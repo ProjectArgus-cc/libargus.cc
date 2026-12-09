@@ -231,7 +231,7 @@ try (ArgusVideo video = ArgusVideo.loadFile(mctx, Path.of("media/clip.mp4"), 2.0
      ArgusVideoItem item = new ArgusVideoItem()) {
     while (video.readNext(item)) {
         if (item.bitmap() != null) {
-            ArgusBitmap frame = item.bitmap(); // Owned by ArgusVideoItem until next readNext() or close()
+            ArgusBitmap frame = item.bitmap(); // Borrowed until next readNext() or close(); use item.takeBitmap() to transfer ownership
             // Tokenize or batch frame...
         } else if (item.text() != null) {
             System.out.println("Timestamp marker: " + item.text()); // e.g. "[00m05s]"
@@ -239,6 +239,10 @@ try (ArgusVideo video = ArgusVideo.loadFile(mctx, Path.of("media/clip.mp4"), 2.0
     }
 }
 ```
+
+> [!TIP]
+> **Retaining Frames Across Loop Iterations (`item.takeBitmap()`):**
+> When collecting a `List<ArgusBitmap>` across multiple video frames (e.g., for `mctx.tokenize(...)`), call `ArgusBitmap owned = item.takeBitmap()` to atomically transfer ownership out of the recycled `ArgusVideoItem` without triggering deprecation warnings or per-frame off-heap scratch allocations. The caller is then responsible for closing each taken `ArgusBitmap`.
 
 ---
 
@@ -359,7 +363,7 @@ context.resetPerfTimings();
 
 See the dedicated **[LangChain4j Developer Cookbook (`docs/quickstart-langchain4j.md`)](quickstart-langchain4j.md)** for full copy-pasteable LangChain4j `1.23.0` recipes covering synchronous chat (`<think>` reasoning separation), streaming cancellation (`StreamingHandle` & reactive `Flow.Publisher`), bidirectional & Matryoshka RAG embeddings (`EmbeddingInputType`), Whisper audio transcription (`AudioTranscriptionModel`), Speech-LLM synthesis (`TextToSpeechModel`), zero-trust multimodal vision/audio/video, and shared VRAM model lifecycles.
 
-Add `cc.projectargus:libargus-langchain4j:2.4.0` alongside either `libargus-core` (JDK 22+ Panama FFM) or `libargus-jni` (JDK 17+ / Android) to use local models with LangChain4j's `ChatModel`, `StreamingChatModel`, `EmbeddingModel`, `AudioTranscriptionModel`, `TextToSpeechModel`, and `TokenCountEstimator` interfaces:
+Add `cc.projectargus:libargus-langchain4j:2.5.0` alongside either `libargus-core` (JDK 22+ Panama FFM) or `libargus-jni` (JDK 17+ / Android) to use local models with LangChain4j's `ChatModel`, `StreamingChatModel`, `EmbeddingModel`, `AudioTranscriptionModel`, `TextToSpeechModel`, and `TokenCountEstimator` interfaces:
 
 ```java
 import cc.projectargus.libargus.langchain4j.*;
@@ -380,6 +384,49 @@ try (LibArgusChatModel chatModel = LibArgusChatModel.builder()
 ```
 
 > [!IMPORTANT]
-> **Zero-Trust Media URI Security in Multimodal Chat & Speech:**
-> When `mmprojPath(...)` is configured on `LibArgusChatModel` or `LibArgusStreamingChatModel` (or `Audio` is passed to `LibArgusAudioTranscriptionModel`), inline binary and Base64 `ImageContent`, `AudioContent`, and `VideoContent` payloads are enabled by default—guarded by a pre-decode `.maxMediaBytes(...)` cap (default `64 MiB`) and `.maxVideoFrames(...)` cap (default `16`). Remote URLs (`http://`, `https://`) are unconditionally rejected to prevent SSRF, and local `file:` URIs are rejected by default unless confined to a sandbox directory via `.allowedMediaRoot(Path)` or explicitly enabled via `.allowLocalFileMedia(true)`.
+> **Zero-Trust Media URI Security (`ArgusMediaSecurity`):**
+> Both `:libargus-langchain4j` and direct `:libargus-core`/`:libargus-jni` hosts share `cc.projectargus.libargus.security.ArgusMediaSecurity`. Inline binary and Base64 payloads are guarded by exact pre-decode `.maxMediaBytes(...)` bounds (default `64 MiB`) and `.maxVideoFrames(...)` caps (default `16`). Remote URLs (`http://`, `https://`) and Windows UNC/SMB authorities (`file://host/share`) are unconditionally rejected to prevent SSRF, and local `file:` URIs are denied by default unless confined via `.allowedMediaRoot(Path)` or explicitly opted in via `.allowLocalFileMedia(true)`.
+
+---
+
+## 10. Standalone Shared Primitives (`:libargus-common` — Security, Reasoning & Audio DSP)
+
+Direct `:libargus-core` (Panama FFM) and `:libargus-jni` (JDK 17+ / Android) consumers can reuse `libargus-common`'s pure-`java.base` companion primitives without depending on LangChain4j or `java.desktop`:
+
+* **`cc.projectargus.libargus.security.ArgusMediaSecurity`:** Immutable fail-safe `Policy` and static helpers enforcing exact Base64 caps, SSRF/UNC blocking, `toRealPath()` confinement, TOCTOU-bounded reads, and CWE-209 path redaction.
+* **`cc.projectargus.libargus.text` (`ArgusThinkingParser`, `ArgusUtf8StreamDecoder`, `ArgusStopSequenceDetector`):** BPE-boundary-safe reasoning FST (custom tags such as `<think>`/`</think>` or `<|thought|>`/`<|/thought|>`, non-accumulating streaming mode, `reset`), RFC 3629 incremental UTF-8 decoding, and stop-sequence holdback. *(Legacy `cc.projectargus.libargus.internal.{ArgusUtf8StreamDecoder,ArgusStopSequenceDetector}` remain as `@Deprecated(since = "2.5.0", forRemoval = true)` forwarding shims.)*
+* **`cc.projectargus.libargus.audio.ArgusAudioCodec`:** Pure-Java RIFF/WAVE + raw PCM decoder/encoder, L1-cache-resident Kaiser-windowed sinc `resample(float[], int, int)`, slice-aware `encodeMonoPcm16Wav`, and zero-copy `padForWhisperMinWindow`.
+
+```java
+import cc.projectargus.libargus.audio.ArgusAudioCodec;
+import cc.projectargus.libargus.security.ArgusMediaSecurity;
+import cc.projectargus.libargus.text.ArgusThinkingParser;
+import java.util.Base64;
+
+public class SharedPrimitivesExample {
+    public static void main(String[] args) {
+        // 1. Pure-Java Audio DSP: encode 24 kHz PCM -> WAV -> decode & Kaiser-sinc resample to 16 kHz -> pad for Whisper
+        float[] pcm24k = new float[2400]; // 100 ms @ 24 kHz
+        byte[] wavBytes = ArgusAudioCodec.encodeMonoPcm16Wav(pcm24k, ArgusAudioCodec.DEFAULT_TTS_SAMPLE_RATE_HZ);
+        float[] pcm16k = ArgusAudioCodec.decodeToMono16kHzPcm(wavBytes, "audio/wav", ArgusMediaSecurity.DEFAULT_MAX_MEDIA_BYTES);
+        float[] whisperReady = ArgusAudioCodec.padForWhisperMinWindow(pcm16k, pcm16k.length);
+
+        // 2. Zero-Trust Media Sandbox: exact pre-decode Base64 sizing under fail-closed Policy
+        ArgusMediaSecurity.Policy policy = ArgusMediaSecurity.Policy.builder()
+            .maxMediaBytes(1024 * 1024)
+            .build();
+        byte[] validated = policy.decodeBoundedBase64(Base64.getEncoder().encodeToString(wavBytes), "AudioPayload");
+
+        // 3. BPE-Safe Reasoning FST: generalized custom tag parsing (e.g. Gemma / Qwen / DeepSeek)
+        ArgusThinkingParser.ParsedOutput parsed = ArgusThinkingParser.parseComplete(
+            "<|thought|>\nVerify invariant.<|/thought|>\nAnswer: 42",
+            "<|thought|>",
+            "<|/thought|>",
+            false
+        );
+        System.out.printf("Whisper samples=%d | Validated WAV=%d | Answer=%s%n",
+            whisperReady.length, validated.length, parsed.text());
+    }
+}
+```
 

@@ -2,8 +2,8 @@ package cc.projectargus.libargus;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import cc.projectargus.libargus.testutil.ArgusDocSnippetRunner;
-import cc.projectargus.libargus.testutil.ArgusSyntheticTestFixtures;
+import cc.projectargus.libargus.doctest.ArgusDocSnippetRunner;
+import cc.projectargus.libargus.testfixtures.ArgusSyntheticTestFixtures;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -30,7 +30,7 @@ class ArgusCoreDocSnippetTest {
 
     @Test
     void testSyntheticFixturesFullSubsystemCoverageOnPanamaFfm() throws Exception {
-        Path root = ArgusSyntheticTestFixtures.resolveRepoRoot();
+        Path root = ArgusDocSnippetRunner.resolveRepoRoot();
         Path tinyModelPath = ArgusSyntheticTestFixtures.generateTinyCausalModel(tempDir);
         Path omniProjPath = ArgusSyntheticTestFixtures.generateTinyOmniProjector(tempDir);
         Path whisperPath = ArgusSyntheticTestFixtures.generateTinyWhisperModel(tempDir);
@@ -83,6 +83,25 @@ class ArgusCoreDocSnippetTest {
                 }
             }
             assertTrue(hasNonZero, "Expected non-zero acoustic energy from overlap-add vocoder");
+        }
+
+        // 4. Synthetic bidirectional embedding & EmbeddingGemma 2 decoupled-projection models
+        Path embedPath = ArgusSyntheticTestFixtures.generateTinyEmbeddingModel(tempDir);
+        try (ArgusModel embedModel = ArgusModel.load(embedPath, 0, false);
+             ArgusContext embedCtx = ArgusContext.init(embedModel,
+                 new ArgusContextConfig.Builder(128).embeddings(true).causalAttn(false).build())) {
+            float[] vec = embedCtx.extractEmbeddings("Bidirectional synthetic embedding");
+            assertEquals(32, vec.length);
+        }
+
+        Path gemmaEmbed2Path = ArgusSyntheticTestFixtures.generateTinyGemmaEmbedding2Model(tempDir);
+        try (ArgusModel gemmaModel = ArgusModel.load(gemmaEmbed2Path, 0, false);
+             ArgusContext gemmaCtx = ArgusContext.init(gemmaModel,
+                 new ArgusContextConfig.Builder(128).embeddings(true).causalAttn(false).build())) {
+            assertEquals(32, gemmaModel.nEmbdInp());
+            assertEquals(16, gemmaModel.nEmbdOut());
+            float[] vec = gemmaCtx.extractEmbeddings("Projected synthetic embedding");
+            assertEquals(16, vec.length);
         }
     }
 }

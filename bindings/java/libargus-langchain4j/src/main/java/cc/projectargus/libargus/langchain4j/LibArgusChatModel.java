@@ -9,6 +9,8 @@ import cc.projectargus.libargus.ArgusModel;
 import cc.projectargus.libargus.ArgusMultimodalContext;
 import cc.projectargus.libargus.ArgusSamplerConfig;
 import cc.projectargus.libargus.internal.ArgusCommonValidation;
+import cc.projectargus.libargus.security.ArgusMediaSecurity;
+import cc.projectargus.libargus.text.ArgusThinkingParser;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.model.chat.Capability;
 import dev.langchain4j.model.chat.ChatModel;
@@ -275,7 +277,7 @@ public final class LibArgusChatModel implements ChatModel, AutoCloseable {
 
             String effectiveModelName = LibArgusChatSupport.resolveModelName(modelName, params, model);
             boolean promptEndsWithThink = returnThinking
-                && LibArgusThinkingParser.promptEndsWithOpenThinkTag(effectivePrompt);
+                && ArgusThinkingParser.promptEndsWithOpenTag(effectivePrompt);
             return LibArgusChatSupport.buildChatResponse(
                 context,
                 result,
@@ -359,7 +361,7 @@ public final class LibArgusChatModel implements ChatModel, AutoCloseable {
         private boolean multimodalUseGpu = true;
         private Path allowedMediaRoot;
         private boolean allowLocalFileMedia = false;
-        private long maxMediaBytes = LibArgusMediaSupport.DEFAULT_MAX_MEDIA_BYTES;
+        private long maxMediaBytes = ArgusMediaSecurity.DEFAULT_MAX_MEDIA_BYTES;
         private float videoFps = LibArgusMediaSupport.DEFAULT_VIDEO_FPS;
         private long videoTimestampIntervalMs = LibArgusMediaSupport.DEFAULT_VIDEO_TIMESTAMP_INTERVAL_MS;
         private int maxVideoFrames = LibArgusMediaSupport.DEFAULT_MAX_VIDEO_FRAMES;

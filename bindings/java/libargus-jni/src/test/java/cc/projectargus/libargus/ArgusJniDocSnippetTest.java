@@ -2,9 +2,9 @@ package cc.projectargus.libargus;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import cc.projectargus.libargus.testutil.ArgusDocSnippetRunner;
-import cc.projectargus.libargus.testutil.ArgusDocSnippetRunner.JavaSnippet;
-import cc.projectargus.libargus.testutil.ArgusSyntheticTestFixtures;
+import cc.projectargus.libargus.doctest.ArgusDocSnippetRunner;
+import cc.projectargus.libargus.doctest.ArgusDocSnippetRunner.JavaSnippet;
+import cc.projectargus.libargus.testfixtures.ArgusSyntheticTestFixtures;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.function.UnaryOperator;
@@ -32,7 +32,7 @@ class ArgusJniDocSnippetTest {
 
     @Test
     void testQuickstartAndroidJniSnippetsCompileAndExecuteOnJni() throws Exception {
-        Path root = ArgusSyntheticTestFixtures.resolveRepoRoot();
+        Path root = ArgusDocSnippetRunner.resolveRepoRoot();
         Path androidMd = root.resolve("docs/quickstart-android-jni.md");
         List<JavaSnippet> snippets = ArgusDocSnippetRunner.extractJavaSnippets(androidMd);
         assertEquals(3, snippets.size(), "Expected 3 Java snippets in docs/quickstart-android-jni.md");
@@ -114,7 +114,7 @@ class ArgusJniDocSnippetTest {
 
     @Test
     void testSyntheticFixturesFullSubsystemCoverageOnJni() throws Exception {
-        Path root = ArgusSyntheticTestFixtures.resolveRepoRoot();
+        Path root = ArgusDocSnippetRunner.resolveRepoRoot();
         Path tinyModelPath = ArgusSyntheticTestFixtures.generateTinyCausalModel(tempDir);
         Path omniProjPath = ArgusSyntheticTestFixtures.generateTinyOmniProjector(tempDir);
         Path whisperPath = ArgusSyntheticTestFixtures.generateTinyWhisperModel(tempDir);
@@ -150,6 +150,25 @@ class ArgusJniDocSnippetTest {
              ArgusContext ttsCtx = ArgusContext.init(ttsModel, new ArgusContextConfig.Builder(256).build())) {
             float[] samples = ttsCtx.synthesizeSpeech(vocoder, "JNI synthetic vocoder test", 42, 24000);
             assertTrue(samples.length > 0);
+        }
+
+        // 4. Synthetic bidirectional embedding & EmbeddingGemma 2 decoupled-projection models
+        Path embedPath = ArgusSyntheticTestFixtures.generateTinyEmbeddingModel(tempDir);
+        try (ArgusModel embedModel = ArgusModel.load(embedPath, 0, false);
+             ArgusContext embedCtx = ArgusContext.init(embedModel,
+                 new ArgusContextConfig.Builder(128).embeddings(true).causalAttn(false).build())) {
+            float[] vec = embedCtx.extractEmbeddings("JNI bidirectional synthetic embedding");
+            assertEquals(32, vec.length);
+        }
+
+        Path gemmaEmbed2Path = ArgusSyntheticTestFixtures.generateTinyGemmaEmbedding2Model(tempDir);
+        try (ArgusModel gemmaModel = ArgusModel.load(gemmaEmbed2Path, 0, false);
+             ArgusContext gemmaCtx = ArgusContext.init(gemmaModel,
+                 new ArgusContextConfig.Builder(128).embeddings(true).causalAttn(false).build())) {
+            assertEquals(32, gemmaModel.nEmbdInp());
+            assertEquals(16, gemmaModel.nEmbdOut());
+            float[] vec = gemmaCtx.extractEmbeddings("JNI projected synthetic embedding");
+            assertEquals(16, vec.length);
         }
     }
 }

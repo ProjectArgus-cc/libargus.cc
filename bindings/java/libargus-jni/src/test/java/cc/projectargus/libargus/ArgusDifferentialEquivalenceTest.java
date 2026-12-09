@@ -55,6 +55,9 @@ public class ArgusDifferentialEquivalenceTest {
                 synchronized (getClassLoadingLock(name)) {
                     if (name.startsWith("cc.projectargus.libargus.")
                         && !name.startsWith("cc.projectargus.libargus.spi.")
+                        && !name.startsWith("cc.projectargus.libargus.text.")
+                        && !name.startsWith("cc.projectargus.libargus.audio.")
+                        && !name.startsWith("cc.projectargus.libargus.security.")
                         && !SHARED_COMMON_CLASSES.contains(name)) {
                         Class<?> c = findLoadedClass(name);
                         if (c == null) {
@@ -194,6 +197,23 @@ public class ArgusDifferentialEquivalenceTest {
                     float[] ffmEmbd = (float[]) ffmExtractEmbeddings.invoke(ffmCtx, "Vector parity check");
                     float[] jniEmbd = jniCtx.extractEmbeddings("Vector parity check");
                     assertArrayEquals(ffmEmbd, jniEmbd, 1e-6f, "FFM and JNI embeddings must match within float tolerance");
+                }
+
+                // 5. ArgusVideoItem#takeBitmap() parity across FFM and JNI
+                Class<?> ffmVideoItemCls = coreLoader.loadClass("cc.projectargus.libargus.ArgusVideoItem");
+                Method ffmTakeBitmap = ffmVideoItemCls.getMethod("takeBitmap");
+                try (AutoCloseable ffmItem = (AutoCloseable) ffmVideoItemCls.getConstructor().newInstance();
+                     ArgusVideoItem jniItem = new ArgusVideoItem()) {
+                    assertNull(ffmTakeBitmap.invoke(ffmItem));
+                    assertNull(jniItem.takeBitmap());
+                    ffmItem.close();
+                    jniItem.close();
+                    java.lang.reflect.InvocationTargetException ite = assertThrows(
+                        java.lang.reflect.InvocationTargetException.class,
+                        () -> ffmTakeBitmap.invoke(ffmItem)
+                    );
+                    assertInstanceOf(IllegalStateException.class, ite.getCause());
+                    assertThrows(IllegalStateException.class, jniItem::takeBitmap);
                 }
             }
         }

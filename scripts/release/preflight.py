@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 from catalog import ROOT, targets, version
+from changelog import extract_release_notes
 
 def git(*args):
     return subprocess.check_output(['git', '-c', 'core.fsmonitor=false', *args], cwd=ROOT, text=True).strip()
@@ -29,6 +30,14 @@ def validate_header_no_test_symbols(root=ROOT):
         if test_symbols:
             raise ValueError(f"Test-only symbols found in public header {header_path}: {test_symbols}")
 
+def validate_changelog_entry(root=ROOT):
+    changelog_path = root / 'CHANGELOG.md'
+    if changelog_path.is_file():
+        ver = (root / 'version.txt').read_text().strip() if (root / 'version.txt').is_file() else version()
+        notes = extract_release_notes(ver, changelog_path)
+        if not notes:
+            raise ValueError(f"CHANGELOG.md is missing a non-empty '## [{ver}]' release notes section")
+
 def inspect_tag_object(tag):
     obj_type = git('cat-file', '-t', f'refs/tags/{tag}')
     if obj_type == 'tag':
@@ -51,6 +60,7 @@ def preflight(tag):
     if tag != 'v' + version(): raise ValueError('Tag differs from version.txt')
     validate_header_version(ROOT)
     validate_header_no_test_symbols(ROOT)
+    validate_changelog_entry(ROOT)
     commit = git('rev-parse', '--verify', f'refs/tags/{tag}^{{commit}}')
     if commit != git('rev-parse', 'HEAD'): raise ValueError('Checkout is not the release tag commit')
     if git('status', '--porcelain', '--untracked-files=normal'):

@@ -5,6 +5,7 @@ import cc.projectargus.libargus.ArgusGenerationResult;
 import cc.projectargus.libargus.ArgusModel;
 import cc.projectargus.libargus.ArgusPerfTimings;
 import cc.projectargus.libargus.ArgusSamplerConfig;
+import cc.projectargus.libargus.text.ArgusThinkingParser;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.model.chat.request.ChatRequestParameters;
 import dev.langchain4j.model.chat.response.ChatResponse;
@@ -146,8 +147,8 @@ final class LibArgusChatSupport {
         boolean returnThinking,
         boolean promptEndsWithOpenThink
     ) {
-        LibArgusThinkingParser.ParsedOutput parsed = returnThinking
-            ? LibArgusThinkingParser.parseComplete(result.text(), promptEndsWithOpenThink)
+        ArgusThinkingParser.ParsedOutput parsed = returnThinking
+            ? ArgusThinkingParser.parseComplete(result.text(), promptEndsWithOpenThink)
             : null;
         return buildChatResponse(context, result, modelName, parsed);
     }
@@ -156,7 +157,7 @@ final class LibArgusChatSupport {
         ArgusContext context,
         ArgusGenerationResult result,
         String modelName,
-        LibArgusThinkingParser.ParsedOutput parsedThinking
+        ArgusThinkingParser.ParsedOutput parsedThinking
     ) {
         ArgusPerfTimings perf = context.getPerfTimings();
         int inputTokens = result.promptTokens() > 0 ? result.promptTokens() : Math.max(0, perf.nPromptEval());

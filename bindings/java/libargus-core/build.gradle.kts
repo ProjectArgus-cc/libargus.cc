@@ -16,13 +16,12 @@ tasks.withType<JavaCompile>().configureEach {
     options.release.set(22)
 }
 
-evaluationDependsOn(":libargus-common")
-
 dependencies {
     api(project(":libargus-common"))
 
     // JUnit 5 for verification and integration testing
-    testImplementation(project.project(":libargus-common").sourceSets.getByName("test").output)
+    testImplementation(project(":libargus-test-fixtures"))
+    testImplementation(project(":libargus-doctest-harness"))
     testImplementation(platform("org.junit:junit-bom:5.10.2"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

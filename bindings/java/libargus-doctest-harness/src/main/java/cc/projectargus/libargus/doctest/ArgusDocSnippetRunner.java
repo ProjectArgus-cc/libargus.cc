@@ -1,5 +1,6 @@
-package cc.projectargus.libargus.testutil;
+package cc.projectargus.libargus.doctest;
 
+import cc.projectargus.libargus.testfixtures.ArgusSyntheticTestFixtures;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -42,6 +43,21 @@ public final class ArgusDocSnippetRunner {
             Pattern.compile("(?:public\\s+)?(?:final\\s+)?class\\s+([A-Za-z0-9_]+)");
 
     private ArgusDocSnippetRunner() {}
+
+    /**
+     * Resolves the repository root directory containing {@code README.md} and {@code tests/data/tiny.gguf}.
+     */
+    public static Path resolveRepoRoot() {
+        Path current = Path.of("").toAbsolutePath().normalize();
+        for (int i = 0; i < 6 && current != null; i++) {
+            if (Files.isRegularFile(current.resolve("tests/data/tiny.gguf"))
+                    && Files.isRegularFile(current.resolve("README.md"))) {
+                return current;
+            }
+            current = current.getParent();
+        }
+        throw new IllegalStateException("Could not locate libargus repository root from " + Path.of("").toAbsolutePath());
+    }
 
     /**
      * Represents a single fenced {@code ```java} block extracted from a Markdown file.
@@ -283,7 +299,7 @@ public final class ArgusDocSnippetRunner {
      * against the active binding module on the test classpath.
      */
     public static void verifyReadmeSnippets(Path tempDir) throws Exception {
-        Path root = ArgusSyntheticTestFixtures.resolveRepoRoot();
+        Path root = resolveRepoRoot();
         Path readme = root.resolve("README.md");
         List<JavaSnippet> snippets = extractJavaSnippets(readme);
         if (snippets.size() != 5) {
@@ -332,15 +348,15 @@ public final class ArgusDocSnippetRunner {
     }
 
     /**
-     * Compiles and executes all 13 core Java snippets (indices 0..12) in {@code docs/quickstart-java.md}
+     * Compiles and executes all 14 core Java snippets (indices 0..12 and 14) in {@code docs/quickstart-java.md}
      * against the active binding module on the test classpath.
      */
     public static void verifyQuickstartJavaSnippets(Path tempDir) throws Exception {
-        Path root = ArgusSyntheticTestFixtures.resolveRepoRoot();
+        Path root = resolveRepoRoot();
         Path quickstartJava = root.resolve("docs/quickstart-java.md");
         List<JavaSnippet> snippets = extractJavaSnippets(quickstartJava);
-        if (snippets.size() != 14) {
-            throw new AssertionError("Expected 14 Java snippets in docs/quickstart-java.md, found " + snippets.size());
+        if (snippets.size() != 15) {
+            throw new AssertionError("Expected 15 Java snippets in docs/quickstart-java.md, found " + snippets.size());
         }
 
         String tinyGguf = escapeJavaPath(ArgusSyntheticTestFixtures.generateTinyCausalModel(tempDir));
@@ -482,6 +498,12 @@ public final class ArgusDocSnippetRunner {
                 null);
         if (!perfOut.contains("Prefill:") || !perfOut.contains("Decode:")) {
             throw new AssertionError("Unexpected PerfTimings snippet output: " + perfOut);
+        }
+
+        // 14. 10. Standalone Shared Primitives (ArgusAudioCodec, ArgusMediaSecurity, ArgusThinkingParser)
+        String sharedOut = compileAndRunMain(snippets.get(14), UnaryOperator.identity());
+        if (!sharedOut.contains("Whisper samples=16000") || !sharedOut.contains("Answer=Answer: 42")) {
+            throw new AssertionError("Unexpected SharedPrimitivesExample output: " + sharedOut);
         }
     }
 

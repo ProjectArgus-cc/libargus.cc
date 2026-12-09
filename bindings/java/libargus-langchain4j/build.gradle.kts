@@ -20,15 +20,14 @@ tasks.named<JavaCompile>("compileTestJava") {
     options.release.set(17)
 }
 
-evaluationDependsOn(":libargus-common")
-
 dependencies {
     api(project(":libargus-common"))
     compileOnly(project(":libargus-jni"))
     api("dev.langchain4j:langchain4j-core:1.23.0")
 
     testImplementation(project(":libargus-jni"))
-    testImplementation(project.project(":libargus-common").sourceSets.getByName("test").output)
+    testImplementation(project(":libargus-test-fixtures"))
+    testImplementation(project(":libargus-doctest-harness"))
     testImplementation(platform("org.junit:junit-bom:5.10.2"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

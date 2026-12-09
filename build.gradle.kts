@@ -90,6 +90,17 @@ repositories {
     mavenCentral()
 }
 
+val publishedJavaModules = setOf(
+    "libargus-common",
+    "libargus-core",
+    "libargus-jni",
+    "libargus-langchain4j",
+    "libargus-test-fixtures"
+)
+
+fun isPublishedModule(projectName: String): Boolean =
+    projectName in publishedJavaModules || projectName.startsWith("libargus-native-")
+
 subprojects {
     group = "cc.projectargus"
     version = canonicalVersion
@@ -99,13 +110,16 @@ subprojects {
     }
 
     plugins.withType<JavaPlugin> {
-        apply(plugin = "maven-publish")
-        apply(plugin = "signing")
-        apply(plugin = "com.gradleup.nmcp")
+        val publishable = isPublishedModule(project.name)
+        if (publishable) {
+            apply(plugin = "maven-publish")
+            apply(plugin = "signing")
+            apply(plugin = "com.gradleup.nmcp")
 
-        configure<JavaPluginExtension> {
-            withSourcesJar()
-            withJavadocJar()
+            configure<JavaPluginExtension> {
+                withSourcesJar()
+                withJavadocJar()
+            }
         }
 
         configure<SourceSetContainer> {
@@ -114,7 +128,7 @@ subprojects {
             }
         }
 
-        if (project.name in setOf("libargus-common", "libargus-core", "libargus-jni", "libargus-langchain4j")) {
+        if (project.name in publishedJavaModules) {
             val copyVersionFile = tasks.register<Copy>("copyVersionFile") {
                 from("${rootProject.projectDir}/version.txt")
                 into(layout.buildDirectory.dir("generated/resources"))
@@ -175,60 +189,62 @@ subprojects {
             }
         }
 
-        configure<PublishingExtension> {
-            publications {
-                create<MavenPublication>("mavenJava") {
-                    from(components["java"])
-                    artifactId = project.name
+        if (publishable) {
+            configure<PublishingExtension> {
+                publications {
+                    create<MavenPublication>("mavenJava") {
+                        from(components["java"])
+                        artifactId = project.name
 
-                    pom {
-                        name.set(artifactId)
-                        description.set("Native text, speech and vision execution through the Java FFM and JNI APIs.")
-                        url.set("https://github.com/ProjectArgus-cc/libargus.cc")
-
-                        licenses {
-                            license {
-                                name.set("MIT License")
-                                url.set("https://opensource.org/licenses/MIT")
-                            }
-                        }
-                        developers {
-                            developer {
-                                id.set("projectargus")
-                                name.set("ProjectArgus Team")
-                            }
-                        }
-                        scm {
-                            connection.set("scm:git:git://github.com/ProjectArgus-cc/libargus.cc.git")
-                            developerConnection.set("scm:git:ssh://github.com:ProjectArgus-cc/libargus.cc.git")
+                        pom {
+                            name.set(artifactId)
+                            description.set("Native text, speech and vision execution through the Java FFM and JNI APIs.")
                             url.set("https://github.com/ProjectArgus-cc/libargus.cc")
+
+                            licenses {
+                                license {
+                                    name.set("MIT License")
+                                    url.set("https://opensource.org/licenses/MIT")
+                                }
+                            }
+                            developers {
+                                developer {
+                                    id.set("projectargus")
+                                    name.set("ProjectArgus Team")
+                                }
+                            }
+                            scm {
+                                connection.set("scm:git:git://github.com/ProjectArgus-cc/libargus.cc.git")
+                                developerConnection.set("scm:git:ssh://github.com:ProjectArgus-cc/libargus.cc.git")
+                                url.set("https://github.com/ProjectArgus-cc/libargus.cc")
+                            }
+                        }
+                    }
+                }
+                repositories {
+                    maven {
+                        name = "Candidate"
+                        url = uri(rootProject.layout.buildDirectory.dir("maven"))
+                    }
+                    // 1. GitHub Packages Maven Registry
+                    maven {
+                        name = "GitHubPackages"
+                        url = uri("https://maven.pkg.github.com/ProjectArgus-cc/libargus.cc")
+                        credentials {
+                            username = System.getenv("GITHUB_ACTOR") ?: project.findProperty("gpr.user")?.toString()
+                            password = System.getenv("GITHUB_TOKEN") ?: project.findProperty("gpr.key")?.toString()
                         }
                     }
                 }
             }
-            repositories {
-                maven {
-                    name = "Candidate"
-                    url = uri(rootProject.layout.buildDirectory.dir("maven"))
-                }
-                // 1. GitHub Packages Maven Registry
-                maven {
-                    name = "GitHubPackages"
-                    url = uri("https://maven.pkg.github.com/ProjectArgus-cc/libargus.cc")
-                    credentials {
-                        username = System.getenv("GITHUB_ACTOR") ?: project.findProperty("gpr.user")?.toString()
-                        password = System.getenv("GITHUB_TOKEN") ?: project.findProperty("gpr.key")?.toString()
-                    }
-                }
-            }
-        }
 
-        configure<SigningExtension> {
-            val signingKey = System.getenv("GPG_PRIVATE_KEY") ?: project.findProperty("signing.key")?.toString()
-            val signingPassphrase = System.getenv("GPG_PASSPHRASE") ?: project.findProperty("signing.password")?.toString()
-            if (!signingKey.isNullOrEmpty()) {
-                useInMemoryPgpKeys(signingKey, signingPassphrase)
-                sign(extensions.getByType<PublishingExtension>().publications["mavenJava"])
+            configure<SigningExtension> {
+                val signingKey = System.getenv("GPG_PRIVATE_KEY") ?: project.findProperty("signing.key")?.toString()
+                val signingPassphrase = System.getenv("GPG_PASSPHRASE") ?: project.findProperty("signing.password")?.toString()
+                if (!signingKey.isNullOrEmpty()) {
+                    useInMemoryPgpKeys(signingKey, signingPassphrase)
+                    sign(extensions.getByType<PublishingExtension>().publications["mavenJava"])
+                }
             }
         }
     }
@@ -249,7 +265,7 @@ nmcpAggregation {
 }
 
 dependencies {
-    subprojects.forEach { subproject ->
+    subprojects.filter { isPublishedModule(it.name) }.forEach { subproject ->
         "nmcpAggregation"(subproject)
     }
 }

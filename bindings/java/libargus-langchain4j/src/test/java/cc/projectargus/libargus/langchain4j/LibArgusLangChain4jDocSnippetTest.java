@@ -3,9 +3,9 @@ package cc.projectargus.libargus.langchain4j;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cc.projectargus.libargus.ArgusContextConfig;
-import cc.projectargus.libargus.testutil.ArgusDocSnippetRunner;
-import cc.projectargus.libargus.testutil.ArgusDocSnippetRunner.JavaSnippet;
-import cc.projectargus.libargus.testutil.ArgusSyntheticTestFixtures;
+import cc.projectargus.libargus.doctest.ArgusDocSnippetRunner;
+import cc.projectargus.libargus.doctest.ArgusDocSnippetRunner.JavaSnippet;
+import cc.projectargus.libargus.testfixtures.ArgusSyntheticTestFixtures;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.UserMessage;
@@ -26,7 +26,7 @@ class LibArgusLangChain4jDocSnippetTest {
 
     @Test
     void testQuickstartLangChain4jAllSixRecipesCompileAndExecute() throws Exception {
-        Path root = ArgusSyntheticTestFixtures.resolveRepoRoot();
+        Path root = ArgusDocSnippetRunner.resolveRepoRoot();
         Path lang4jMd = root.resolve("docs/quickstart-langchain4j.md");
         List<JavaSnippet> snippets = ArgusDocSnippetRunner.extractJavaSnippets(lang4jMd);
         assertEquals(6, snippets.size(), "Expected 6 Java recipes in docs/quickstart-langchain4j.md");
@@ -113,10 +113,10 @@ class LibArgusLangChain4jDocSnippetTest {
 
     @Test
     void testQuickstartJavaSection9LangChain4jSnippetCompilesAndExecutes() throws Exception {
-        Path root = ArgusSyntheticTestFixtures.resolveRepoRoot();
+        Path root = ArgusDocSnippetRunner.resolveRepoRoot();
         Path quickstartJava = root.resolve("docs/quickstart-java.md");
         List<JavaSnippet> snippets = ArgusDocSnippetRunner.extractJavaSnippets(quickstartJava);
-        assertEquals(14, snippets.size());
+        assertEquals(15, snippets.size());
 
         JavaSnippet lang4jTeaser = snippets.get(13);
         String tinyGguf = ArgusDocSnippetRunner.escapeJavaPath(
@@ -133,7 +133,7 @@ class LibArgusLangChain4jDocSnippetTest {
 
     @Test
     void testReadmeSection5LangChain4jSnippetCompilesAndExecutes() throws Exception {
-        Path root = ArgusSyntheticTestFixtures.resolveRepoRoot();
+        Path root = ArgusDocSnippetRunner.resolveRepoRoot();
         Path readme = root.resolve("README.md");
         List<JavaSnippet> snippets = ArgusDocSnippetRunner.extractJavaSnippets(readme);
         assertEquals(5, snippets.size());
@@ -153,7 +153,7 @@ class LibArgusLangChain4jDocSnippetTest {
 
     @Test
     void testChainedModelToModelPipeline() throws Exception {
-        Path root = ArgusSyntheticTestFixtures.resolveRepoRoot();
+        Path root = ArgusDocSnippetRunner.resolveRepoRoot();
         Path tinyGguf = ArgusSyntheticTestFixtures.generateTinyCausalModel(tempDir);
         Path tinyEmbedGguf = root.resolve("tests/data/tiny-embed.gguf");
 

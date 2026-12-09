@@ -12,7 +12,7 @@ Run GGUF language models, generate embeddings, process images and video, transcr
 
 libargus is a high-performance native inference runtime built on established engines including `llama.cpp`, GGML, and `whisper.cpp`. It combines a unified Java API with explicit native-resource management, multimodal inference, and fine-grained execution control.
 
-**Get started:** [Installation](#installation--dependency-setup) · [Quickstarts](#60-second-quickstarts-100-source-compatible-across-ffm--jni) · [Guides & Examples](#documentation--deep-dive-guides) · [Spring Boot Example](https://github.com/ProjectArgus-cc/libargus.cc-spring-boot-example) · [Build & Test](#building-from-source--running-tests) · [Releases](https://github.com/ProjectArgus-cc/libargus.cc/releases)
+**Get started:** [Installation](#installation--dependency-setup) · [Quickstarts](#60-second-quickstarts-100-source-compatible-across-ffm--jni) · [Guides & Examples](#documentation--deep-dive-guides) · [Spring Boot Example](https://github.com/ProjectArgus-cc/libargus.cc-spring-boot-example) · [Build & Test](#building-from-source--running-tests) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/ProjectArgus-cc/libargus.cc/releases)
 
 ---
 
@@ -31,6 +31,10 @@ Built directly on top of **GGML**, **llama.cpp (`libmtmd`)**, and **whisper.cpp*
 | **`cc.projectargus:libargus-core`** | **JDK 22+** (`--release 22`) | Project Panama FFM (`MemorySegment`, `Arena`, `Linker`) | Ultra-low-latency server & desktop JVMs (`--enable-native-access=ALL-UNNAMED`) |
 | **`cc.projectargus:libargus-jni`** | **JDK 17+ & Android** (`--release 17`) | Unified JNI Bridge (`DirectByteBuffer` & primitive arrays) | Android apps/NDK, enterprise JDK 17/21 services, zero JVM flag requirements |
 | **`cc.projectargus:libargus-langchain4j`** | **JDK 17+ / 22+ & Android** (`--release 17`) | In-Process LangChain4j `1.23.0` `ChatModel`, `StreamingChatModel`, `EmbeddingModel`, `AudioTranscriptionModel`, `TextToSpeechModel`, `TokenCountEstimator` | Zero-sidecar local GGUF inference, `<think>` reasoning, bidirectional RAG embeddings, Whisper ASR, Speech-LLM TTS, and Vision/Audio/Video over either FFM or JNI ([Cookbook](docs/quickstart-langchain4j.md) · [Spring Boot Example](https://github.com/ProjectArgus-cc/libargus.cc-spring-boot-example)) |
+| **`cc.projectargus:libargus-test-fixtures`** | **JDK 17+ & Android** (`--release 17`, `java.base` only) | Deterministic on-the-fly GGUF v3, Whisper, Omni projector, vocoder, PNG, WAV & Y4M generators | Offline CI integration testing across all `libargus` modalities with zero model weight downloads (`testImplementation` / `<scope>test</scope>`) |
+
+> [!NOTE]
+> Both `libargus-core` and `libargus-jni` transitively expose **`libargus-common`**'s standalone `--release 17` utility packages: `cc.projectargus.libargus.security` (`ArgusMediaSecurity`), `cc.projectargus.libargus.text` (`ArgusThinkingParser`, `ArgusUtf8StreamDecoder`, `ArgusStopSequenceDetector`), and `cc.projectargus.libargus.audio` (`ArgusAudioCodec` with Kaiser-windowed sinc resampling).
 
 ---
 
@@ -42,16 +46,19 @@ Choose **either** `libargus-core` (JDK 22+ Panama FFM) **or** `libargus-jni` (JD
 ```kotlin
 dependencies {
     // Option A: JDK 22+ Project Panama FFM Bindings
-    implementation("cc.projectargus:libargus-core:2.4.0")
+    implementation("cc.projectargus:libargus-core:2.5.0")
 
     // Option B: JDK 17+ / Android Drop-In JNI Bindings (100% API Parity)
-    // implementation("cc.projectargus:libargus-jni:2.4.0")
+    // implementation("cc.projectargus:libargus-jni:2.5.0")
 
     // Optional: LangChain4j Integration (works seamlessly with either libargus-core or libargus-jni)
-    // implementation("cc.projectargus:libargus-langchain4j:2.4.0")
+    // implementation("cc.projectargus:libargus-langchain4j:2.5.0")
 
     // Optional: Precompiled Native SPI Provider (auto-extracts on both FFM & JNI)
-    runtimeOnly("cc.projectargus:libargus-native-linux-cpu:2.4.0")
+    runtimeOnly("cc.projectargus:libargus-native-linux-cpu:2.5.0")
+
+    // Optional: Pure-Java Synthetic Neural & Media Test Fixtures (no model downloads required)
+    // testImplementation("cc.projectargus:libargus-test-fixtures:2.5.0")
 }
 ```
 
@@ -62,7 +69,7 @@ dependencies {
     <dependency>
         <groupId>cc.projectargus</groupId>
         <artifactId>libargus-core</artifactId>
-        <version>2.4.0</version>
+        <version>2.5.0</version>
     </dependency>
 
     <!-- Optional: In-Process LangChain4j Integration (works seamlessly with either libargus-core or libargus-jni) -->
@@ -70,7 +77,7 @@ dependencies {
     <dependency>
         <groupId>cc.projectargus</groupId>
         <artifactId>libargus-langchain4j</artifactId>
-        <version>2.4.0</version>
+        <version>2.5.0</version>
     </dependency>
     -->
 
@@ -78,9 +85,19 @@ dependencies {
     <dependency>
         <groupId>cc.projectargus</groupId>
         <artifactId>libargus-native-linux-cpu</artifactId>
-        <version>2.4.0</version>
+        <version>2.5.0</version>
         <scope>runtime</scope>
     </dependency>
+
+    <!-- Optional: Pure-Java Synthetic Neural & Media Test Fixtures -->
+    <!--
+    <dependency>
+        <groupId>cc.projectargus</groupId>
+        <artifactId>libargus-test-fixtures</artifactId>
+        <version>2.5.0</version>
+        <scope>test</scope>
+    </dependency>
+    -->
 </dependencies>
 ```
 
@@ -215,9 +232,10 @@ public class QuickstartLangChain4j {
 | **[LangChain4j Developer Cookbook](docs/quickstart-langchain4j.md)** | Copy-pasteable LangChain4j `1.23.0` recipes for `LibArgusChatModel` (`returnThinking`), `LibArgusStreamingChatModel` (`StreamingHandle` & reactive `Flow.Publisher`), `LibArgusEmbeddingModel` (`EmbeddingInputType` & Matryoshka RAG), `LibArgusAudioTranscriptionModel` (Whisper ASR), `LibArgusTextToSpeechModel` (Speech-LLM TTS), Zero-Trust Multimodal Vision/Audio/Video (`allowedMediaRoot`), and shared `ArgusModel` VRAM lifecycles. |
 | **[Spring Boot + LangChain4j Example](https://github.com/ProjectArgus-cc/libargus.cc-spring-boot-example)** | Complete runnable **Spring Boot 3.5 + LangChain4j 1.23.0** Local AI Workbench demonstrating in-process GGUF inference, `<think>` reasoning streams, Multimodal Vision (`mmproj`), local Whisper ASR & Speech-LLM TTS, `StreamingHandle.cancel()` + `ArgusAbortFlag` cancellation, exact BPE/vision-patch budgeting, and automatic JDK 25 / 22+ Panama FFM vs. JDK 17+ JNI selection. |
 | **[Android & JDK 17+ JNI Guide](docs/quickstart-android-jni.md)** | Android APK `jniLibs` setup, **safe `ParcelFileDescriptor` (`pfd.getFd()`) model loading**, zero-copy `DirectByteBuffer` (`*Direct`) methods, dynamic big.LITTLE CPU thread scaling (`setNThreads`), and ProGuard / R8 consumer rules. |
-| **[Executable Doctests & Synthetic Models](docs/executable-doctests-and-synthetic-models.md)** | How `libargus` compiles and executes every Markdown documentation snippet across both Panama FFM and JNI using pure-Java, on-the-fly synthesized neural fixtures (`tiny-whisper.bin`, `tiny-mmproj-omni.gguf`, `tiny-vocoder.gguf`, `tiny-causal-260.gguf`). |
+| **[Executable Doctests & Synthetic Models](docs/executable-doctests-and-synthetic-models.md)** | How `libargus` compiles and executes every Markdown documentation snippet across both Panama FFM and JNI using the published pure-`java.base` `libargus-test-fixtures` artifact (`tiny-causal-260.gguf`, `tiny-embed.gguf`, `tiny-gemma-embed2.gguf`, `tiny-mmproj-omni.gguf`, `tiny-whisper.bin`, `tiny-vocoder.gguf`, PNG, WAV, and Y4M). |
 | **[Architecture & Native ABI Spec](docs/architecture-and-abi.md)** | Process-Global Backend Singularity, Thread-Safe Handle Leasing (`AbstractNativeResource`), Panama FFM Shared Arenas, 56-byte C ABI struct layouts (`argus_sampler_params_t`, `argus_perf_timings_t`), M-RoPE & KV cache rollback/shift mechanics, Heap Allocation Profiling (`scripts/AllocationProbe.java`), and CMake compilation matrices. |
-| **[Release Operations Runbook](docs/release.md)** | 8-target cross-platform validation matrix, 44-asset Maven Central & GitHub Release cryptographic provenance (`manifest.json`), classifier verification, and release recovery workflows. |
+| **[Release Operations Runbook](docs/release.md)** | 8-target cross-platform validation matrix, 13-module / 49-asset Maven Central & GitHub Release cryptographic provenance (`manifest.json`), automated `CHANGELOG.md` release notes, classifier verification, and release recovery workflows. |
+| **[Changelog](CHANGELOG.md)** | Reverse-chronological release history, security advisories, deprecations, and migration notes across all `libargus` versions. |
 | **[AI Agent & Maintainer Contract](AGENTS.md)** | Codebase topology, module boundaries, non-negotiable concurrency & memory invariants, 22-row Sampler State Machine contract table, mutation test anchors, and isolated verification commands. |
 
 ---
@@ -230,8 +248,8 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release -DARGUS_PORTABLE=ON -DARGUS_TESTING=ON
 cmake --build build --config Release -j $(nproc)
 ctest --test-dir build --output-on-failure
 
-# 2. Run Java Unit, Panama FFM, JNI & Differential Equivalence Suites
-./gradlew :libargus-common:test :libargus-core:test :libargus-jni:test \
+# 2. Run Java Unit, Synthetic Fixtures, Panama FFM, JNI, Differential & LangChain4j Suites
+./gradlew :libargus-common:test :libargus-test-fixtures:test :libargus-core:test :libargus-jni:test :libargus-langchain4j:test \
   -PskipCMake=true -PnativeTesting=true \
   -PnativePath="$PWD/build/lib/libargus_test.so" -PtestJdk=22
 ```

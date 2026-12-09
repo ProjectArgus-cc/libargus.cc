@@ -3,7 +3,7 @@
  * @brief Unified unmanaged C API for Vision, Audio, Speech-to-Text,
  *        and LLM execution, engineered for allocation-free steady-state
  *        inference paths where documented.
- * @version 2.4.0
+ * @version 2.5.0
  * 
  * libargus provides an optimized, model-agnostic unmanaged orchestration layer over 
  * GGML compute primitives. This file defines a strict, flat C Application Binary 
@@ -1089,7 +1089,7 @@ ARGUS_API int32_t argus_kv_cache_seq_pos_min(const argus_context_t * ctx, int32_
  * @param ctx Reference execution context containing loaded OuteTTS model states.
  * @param wavtokenizer_model Reference model containing the WavTokenizer vocoder.
  * @param text Null-terminated conversational stream string to read aloud.
- * @param voice_seed Integer layout seed determining vocal timbre and speaker baseline.
+ * @param voice_seed Integer layout seed determining vocal timbre and speaker baseline (> 0 selects a deterministic seed; <= 0 selects LLAMA_DEFAULT_SEED random entropy).
  * @param out_pcm Flat floating-point buffer array segment to hold 16kHz/24kHz normalized sample data.
  * @param max_samples Sizing ceiling constraints of the destination floating-point data buffer segment.
  * @return Absolute element sample count written directly to the memory address.
@@ -1104,7 +1104,7 @@ ARGUS_API int32_t argus_synthesize_speech(argus_context_t * ctx, const argus_mod
  * @param wavtokenizer_model Reference model containing the WavTokenizer vocoder.
  * @param text Conversational stream string to read aloud.
  * @param text_len Exact byte length of the input text.
- * @param voice_seed Integer layout seed determining vocal timbre and speaker baseline.
+ * @param voice_seed Integer layout seed determining vocal timbre and speaker baseline (> 0 selects a deterministic seed; <= 0 selects LLAMA_DEFAULT_SEED random entropy).
  * @param out_pcm Flat floating-point buffer array segment to hold normalized sample data.
  * @param max_samples Sizing ceiling constraints of the destination floating-point data buffer segment.
  * @param workspace Optional off-heap SIMD workspace scratch buffer.

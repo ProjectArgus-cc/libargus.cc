@@ -29,15 +29,16 @@ class AllocationProbe {
                 if (i >= 0) { decode += decoded - before; sample += sampled - decoded; }
             }
             long videoBytes = 0; int reads = 0;
-            for (int iteration = -20; iteration < 20; iteration++) {
-                try (ArgusVideo video = ArgusVideo.loadFile(arena, mctx, Path.of(args[0], "tiny-video.y4m"), 2, 0)) {
-                    for (;;) {
-                        long before = meter.getThreadAllocatedBytes(thread);
-                        var item = video.readNext();
-                        long after = meter.getThreadAllocatedBytes(thread);
-                        if (iteration >= 0) { videoBytes += after - before; reads++; }
-                        if (item == null) break;
-                        if (item.bitmap() != null) item.bitmap().close();
+            try (ArgusVideoItem item = new ArgusVideoItem()) {
+                for (int iteration = -20; iteration < 20; iteration++) {
+                    try (ArgusVideo video = ArgusVideo.loadFile(arena, mctx, Path.of(args[0], "tiny-video.y4m"), 2, 0)) {
+                        for (;;) {
+                            long before = meter.getThreadAllocatedBytes(thread);
+                            boolean hasNext = video.readNext(item);
+                            long after = meter.getThreadAllocatedBytes(thread);
+                            if (iteration >= 0) { videoBytes += after - before; reads++; }
+                            if (!hasNext) break;
+                        }
                     }
                 }
             }

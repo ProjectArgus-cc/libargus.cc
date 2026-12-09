@@ -378,7 +378,27 @@ public class ArgusJniTest {
         try (ArgusVideoItem item = new ArgusVideoItem()) {
             assertFalse(item.isClosed());
             assertNull(item.bitmap());
+            assertNull(item.takeBitmap());
             assertNull(item.text());
+
+            ArgusBitmap bmp1 = ArgusBitmap.fromRgb(4, 4, rgb);
+            ArgusBitmap bmp2 = ArgusBitmap.fromRgb(4, 4, rgb);
+            item.update(bmp1.unsafeBorrowedHandleLong(), "frame-1");
+            ArgusBitmap taken1 = item.takeBitmap();
+            assertNotNull(taken1);
+            assertNull(item.bitmap());
+            assertNull(item.takeBitmap());
+
+            item.update(bmp2.unsafeBorrowedHandleLong(), "frame-2");
+            assertFalse(taken1.isClosed(), "Advancing ArgusVideoItem must not close taken bitmap");
+            taken1.setMergeable(true);
+
+            // Closing item closes remaining un-taken bmp2 while keeping taken1 alive
+            item.close();
+            assertThrows(IllegalStateException.class, item::takeBitmap);
+            assertFalse(taken1.isClosed(), "Closing ArgusVideoItem must not close transferred bitmap");
+            taken1.close();
+            assertTrue(taken1.isClosed());
         }
     }
 }

@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 from candidate import verify
+from catalog import ROOT
+from changelog import extract_release_notes
 from verify_classifier import aggregate
 from destinations import Central, GitHub, credential, packages
 from http_transport import Transport
@@ -28,7 +30,9 @@ def publish(directory, receipts, tag, source, state_path, deployment=None):
     central_auth = credential(os.environ.get('MAVEN_CENTRAL_USERNAME'), os.environ.get('MAVEN_CENTRAL_PASSWORD'), 'Bearer')
     token = os.environ.get('GH_TOKEN'); repository = os.environ['GITHUB_REPOSITORY']; actor = os.environ['GITHUB_ACTOR']
     credential(actor, token, 'Basic')  # Validate every destination before the first mutation.
-    transport = Transport(); github = GitHub(transport, repository, token)
+    transport = Transport()
+    notes = extract_release_notes(manifest['version'], ROOT / 'CHANGELOG.md')
+    github = GitHub(transport, repository, token, notes=notes)
     # Resolve the remote tag without moving/creating it.
     resolved = transport.request('GET', github.api + '/commits/' + tag, github.auth)
     if resolved['sha'] != source: raise ValueError('Remote release tag changed')

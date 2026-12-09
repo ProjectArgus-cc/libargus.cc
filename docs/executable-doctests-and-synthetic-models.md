@@ -2,8 +2,8 @@
 
 `libargus` enforces two engineering guarantees that are rare in native C++/JVM AI runtimes:
 
-1. **Zero Documentation Drift Across Dual FFI Bindings:** Every Java code block in [`README.md`](../README.md), [`docs/quickstart-java.md`](quickstart-java.md), [`docs/quickstart-android-jni.md`](quickstart-android-jni.md), and [`docs/quickstart-langchain4j.md`](quickstart-langchain4j.md) (`27` snippets in total) is extracted directly from the Markdown source, compiled in memory via `javax.tools.JavaCompiler`, and executed against the live native `libargus` runtime during `./gradlew test`.
-2. **100% Native Modality Coverage with Zero Repository Binary Bloat:** Rather than checking gigabytes of `.gguf`, `.bin`, `.png`, and `.wav` test assets into Git LFS or requiring cloud GPU runners, [`ArgusSyntheticTestFixtures`](../bindings/java/libargus-common/src/test/java/cc/projectargus/libargus/testutil/ArgusSyntheticTestFixtures.java) mathematically synthesizes valid, deterministic miniature neural networks on the fly into JUnit `@TempDir` directories in milliseconds—exercising **Causal LLM**, **Bidirectional Embeddings**, **Vision + Audio Multimodal Projection (`libmtmd`)**, **Whisper Speech-to-Text (ASR)**, and **1,282-Channel Spectral Vocoder Text-to-Speech (TTS)** in under **6 seconds** on a standard CPU.
+1. **Zero Documentation Drift Across Dual FFI Bindings:** Every Java code block in [`README.md`](../README.md), [`docs/quickstart-java.md`](quickstart-java.md), [`docs/quickstart-android-jni.md`](quickstart-android-jni.md), and [`docs/quickstart-langchain4j.md`](quickstart-langchain4j.md) (`28` snippets in total) is extracted directly from the Markdown source, compiled in memory via `javax.tools.JavaCompiler`, and executed against the live native `libargus` runtime during `./gradlew test`.
+2. **100% Native Modality Coverage with Zero Repository Binary Bloat:** Rather than checking gigabytes of `.gguf`, `.bin`, `.png`, `.wav`, and `.y4m` test assets into Git LFS or requiring cloud GPU runners, [`ArgusSyntheticTestFixtures`](../bindings/java/libargus-test-fixtures/src/main/java/cc/projectargus/libargus/testfixtures/ArgusSyntheticTestFixtures.java) (published to Maven Central as `cc.projectargus:libargus-test-fixtures`) mathematically synthesizes valid, deterministic miniature neural networks and media fixtures in pure `java.base` (zero `java.desktop`, Android API 26+ compatible) on the fly into JUnit `@TempDir` directories in milliseconds—exercising **Causal LLM**, **Bidirectional & Projected Embeddings**, **Vision + Audio + Video Multimodal Projection (`libmtmd`)**, **Whisper Speech-to-Text (ASR)**, and **1,282-Channel Spectral Vocoder Text-to-Speech (TTS)** in under **6 seconds** on a standard CPU.
 
 ---
 
@@ -20,20 +20,20 @@ Maintaining a high-performance native inference runtime for the JVM introduces t
 
 ## 2. Module-Aligned Executable Doctest Architecture (`ArgusDocSnippetRunner`)
 
-Rather than isolating documentation tests in a single leaf module, `libargus` places the shared Markdown parser, in-memory Java compiler, and synthetic model generators in `:libargus-common`'s test sources (`cc.projectargus.libargus.testutil`) and wires them into each binding module's test classpath.
+Rather than isolating documentation tests in a single leaf module, `libargus` publishes the pure-`java.base` synthetic fixture generators in [`:libargus-test-fixtures`](../bindings/java/libargus-test-fixtures) (`cc.projectargus.libargus.testfixtures`), keeps the internal Markdown parser and in-memory Java compiler in [`:libargus-doctest-harness`](../bindings/java/libargus-doctest-harness) (`cc.projectargus.libargus.doctest`, excluded from publishing), and wires both cleanly into each binding module's `testImplementation` classpath.
 
 ```mermaid
 flowchart TD
     subgraph DOCS["Markdown Documentation Sources (Single Source of Truth)"]
         README["README.md<br/>(4 Core + 1 LangChain4j Snippets)"]
-        QS_JAVA["docs/quickstart-java.md<br/>(13 Core + 1 LangChain4j Snippets)"]
+        QS_JAVA["docs/quickstart-java.md<br/>(14 Core + 1 LangChain4j Snippets)"]
         QS_AND["docs/quickstart-android-jni.md<br/>(3 Android / JNI Snippets)"]
         QS_LC4J["docs/quickstart-langchain4j.md<br/>(6 End-to-End Recipes)"]
     end
 
-    subgraph COMMON_TEST[":libargus-common Test Utilities (cc.projectargus.libargus.testutil)"]
-        RUNNER["ArgusDocSnippetRunner<br/>Markdown AST Extractor · Import Hoister · In-Memory javac"]
-        SYNTH["ArgusSyntheticTestFixtures<br/>On-the-Fly GGUF v3, GGML Whisper, PNG & WAV Generators"]
+    subgraph COMMON_TEST["Published Fixtures & Internal Doctest Harness"]
+        RUNNER["ArgusDocSnippetRunner (:libargus-doctest-harness)<br/>Markdown AST Extractor · Import Hoister · In-Memory javac"]
+        SYNTH["ArgusSyntheticTestFixtures (:libargus-test-fixtures)<br/>Pure java.base GGUF v3, GGML Whisper, PNG, WAV & Y4M Generators"]
     end
 
     subgraph MODULE_SUITES["Module-Aligned Doctest Execution"]
@@ -55,7 +55,7 @@ flowchart TD
     SYNTH --> LC4J_TEST
 ```
 
-### 2.1 How [`ArgusDocSnippetRunner`](../bindings/java/libargus-common/src/test/java/cc/projectargus/libargus/testutil/ArgusDocSnippetRunner.java) Works
+### 2.1 How [`ArgusDocSnippetRunner`](../bindings/java/libargus-doctest-harness/src/main/java/cc/projectargus/libargus/doctest/ArgusDocSnippetRunner.java) Works
 
 1. **Line-Accurate Markdown Extraction (`extractJavaSnippets`):**
    Scans any Markdown file for fenced ```` ```java ```` blocks while tracking the nearest enclosing `##` / `###` section heading and exact 1-based line number. If a snippet fails to compile or throws at runtime, the assertion failure reports the exact Markdown file, heading, and line number (e.g., `quickstart-java.md:265 (6.2 Speech-LLM Text-to-Speech)`).
@@ -74,15 +74,17 @@ flowchart TD
 
 ## 3. Pure-Java Synthetic Neural Fixtures (`ArgusSyntheticTestFixtures`)
 
-To execute every documentation snippet and subsystem test on CPU in milliseconds without committing binary blobs to Git, [`ArgusSyntheticTestFixtures`](../bindings/java/libargus-common/src/test/java/cc/projectargus/libargus/testutil/ArgusSyntheticTestFixtures.java) constructs four valid neural network binaries and two media files in `@TempDir` at test startup:
+To execute every documentation snippet and subsystem test on CPU in milliseconds without committing binary blobs to Git, [`ArgusSyntheticTestFixtures`](../bindings/java/libargus-test-fixtures/src/main/java/cc/projectargus/libargus/testfixtures/ArgusSyntheticTestFixtures.java) constructs six valid neural network binaries and three media files in `@TempDir` at test startup:
 
 | Synthetic Fixture | Generator Method | Wire Format | Size | Target Native Subsystem |
 | :--- | :--- | :--- | :--- | :--- |
 | **`tiny-causal-260.gguf`** | `generateTinyCausalModel` | GGUF v3 (`llama`) | `~148 KB` | Causal LLM, KV Shifting, Speculative/Slot Forking, TTS Prompting |
+| **`tiny-embed.gguf`** | `generateTinyEmbeddingModel` | GGUF v3 (`llama`, `causal=false`) | `~148 KB` | Bidirectional Non-Causal Embeddings (`MEAN` Pooling) |
+| **`tiny-gemma-embed2.gguf`** | `generateTinyGemmaEmbedding2Model` | GGUF v3 (`gemma-embedding2`) | `~135 KB` | Decoupled `n_embd_inp=32` / `n_embd_out=16` Projected Embeddings |
 | **`tiny-mmproj-omni.gguf`** | `generateTinyOmniProjector` | GGUF v3 (`clip` Vision + Audio) | `~112 KB` | Unified `libmtmd` Vision (`mlp`) + Audio (`gemma4ua` Conformer) |
 | **`tiny-whisper.bin`** | `generateTinyWhisperModel` | Legacy GGML (`0x67676d6c`) | `~1.7 MB` | `whisper.cpp` Mel Spectrogram + Encoder/Decoder ASR |
 | **`tiny-vocoder.gguf`** | `generateTinyVocoderModel` | GGUF v3 (`gemma-embedding2`) | `~210 KB` | 1,282-Channel Spectral Vocoder + `irfft` Overlap-Add TTS |
-| **`*.png` / `*.wav`** | `generateTestPng` / `generateTestWav16kHz` | RGB PNG / 16kHz RIFF WAV | `~32 KB` | `stb_image` Vision Loader & `miniaudio` / Whisper Audio Loader |
+| **`*.png` / `*.wav` / `*.y4m`** | `generateTestPng` / `generateTestWav16kHz` / `generateTestVideoY4m` | Pure `java.base` RGB PNG / 16 kHz WAV / YUV4MPEG2 | `~33 KB` | `stb_image` Vision, `miniaudio`/Whisper Audio & FFmpeg Video Pipes |
 
 ---
 
@@ -153,6 +155,34 @@ Because every possible byte (`0x00..0xFF`) has a dedicated byte-fallback token i
 
 ---
 
+#### E. Bidirectional Embeddings, Projected `EmbeddingGemma 2`, & Pure-`java.base` Media Fixtures
+* **`generateTinyEmbeddingModel` (`tiny-embed.gguf`):** Extends the 1-layer 32-dim LLaMA GGUF v3 schema with `llama.pooling_type = 1` (`LLAMA_POOLING_TYPE_MEAN`) and `llama.attention.causal = false` for deterministic bidirectional non-causal embedding tests.
+* **`generateTinyGemmaEmbedding2Model` (`tiny-gemma-embed2.gguf`):** Shares the 2-layer SWA+dense `gemma-embedding2` builder with `generateTinyVocoderModel`, targeting decoupled `n_embd_inp = 32` $\to$ `n_embd_out = 16` with `MEAN` pooling for VRAM/projection geometry tests.
+* **Pure-`java.base` PNG, WAV & Y4M (`generateTestPng`, `generateTestWav16kHz`, `generateTestVideoY4m`):** Uses `java.util.zip.Deflater` + `CRC32` for byte-deterministic 16×16 RGB PNGs (zero `java.awt`/`javax.imageio` dependency for Android API 26+ compatibility), delegates 16 kHz WAV encoding to `ArgusAudioCodec`, and emits a 1,210-byte 3-frame 16×16 YUV420p @ 2 fps `YUV4MPEG2` video stream.
+
+### 3.2 Consuming `libargus-test-fixtures` in Downstream Projects
+
+Downstream JVM and Android projects can import `cc.projectargus.libargus.testfixtures.ArgusSyntheticTestFixtures` directly in tests without downloading multi-gigabyte weights:
+
+```kotlin
+// Gradle (build.gradle.kts)
+dependencies {
+    testImplementation("cc.projectargus:libargus-test-fixtures:2.5.0")
+}
+```
+
+```xml
+<!-- Maven (pom.xml) -->
+<dependency>
+    <groupId>cc.projectargus</groupId>
+    <artifactId>libargus-test-fixtures</artifactId>
+    <version>2.5.0</version>
+    <scope>test</scope>
+</dependency>
+```
+
+---
+
 ## 4. Real-World Impact: Bugs Caught on Day One
 
 The combination of **Dual-Binding Executable Doctests** and **100% Synthetic Modality Fixtures** proved its value the very first time the suite executed:
@@ -173,6 +203,7 @@ You can run the executable Markdown doctests and synthetic fixture verification 
 
 ```bash
 ./gradlew \
+  :libargus-test-fixtures:test \
   :libargus-core:test --tests "cc.projectargus.libargus.ArgusCoreDocSnippetTest" \
   :libargus-jni:test --tests "cc.projectargus.libargus.ArgusJniDocSnippetTest" \
   :libargus-langchain4j:test --tests "cc.projectargus.libargus.langchain4j.LibArgusLangChain4jDocSnippetTest" \

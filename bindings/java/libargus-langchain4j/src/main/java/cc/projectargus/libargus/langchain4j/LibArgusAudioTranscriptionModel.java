@@ -2,13 +2,14 @@ package cc.projectargus.libargus.langchain4j;
 
 import cc.projectargus.libargus.ArgusAudioContext;
 import cc.projectargus.libargus.ArgusBackend;
+import cc.projectargus.libargus.audio.ArgusAudioCodec;
 import cc.projectargus.libargus.internal.ArgusCommonValidation;
+import cc.projectargus.libargus.security.ArgusMediaSecurity;
 import dev.langchain4j.data.audio.Audio;
 import dev.langchain4j.model.audio.AudioTranscriptionModel;
 import dev.langchain4j.model.audio.AudioTranscriptionRequest;
 import dev.langchain4j.model.audio.AudioTranscriptionResponse;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
@@ -77,7 +78,7 @@ public final class LibArgusAudioTranscriptionModel implements AudioTranscription
             maxMediaBytes,
             "AudioTranscriptionRequest"
         );
-        float[] pcm16kHz = LibArgusAudioCodec.decodeToMono16kHzPcm(
+        float[] pcm16kHz = ArgusAudioCodec.decodeToMono16kHzPcm(
             rawAudioBytes,
             audio.mimeType(),
             maxMediaBytes
@@ -108,17 +109,9 @@ public final class LibArgusAudioTranscriptionModel implements AudioTranscription
 
         final float[] effectivePcm;
         final int effectiveSamples;
-        if (padShortAudioToOneSecond && numSamples < LibArgusAudioCodec.WHISPER_SAMPLE_RATE_HZ) {
-            effectivePcm = Arrays.copyOf(pcm16kHz, LibArgusAudioCodec.WHISPER_SAMPLE_RATE_HZ);
-            if (numSamples < pcm16kHz.length) {
-                Arrays.fill(
-                    effectivePcm,
-                    numSamples,
-                    Math.min(pcm16kHz.length, LibArgusAudioCodec.WHISPER_SAMPLE_RATE_HZ),
-                    0.0f
-                );
-            }
-            effectiveSamples = LibArgusAudioCodec.WHISPER_SAMPLE_RATE_HZ;
+        if (padShortAudioToOneSecond && numSamples < ArgusAudioCodec.WHISPER_SAMPLE_RATE_HZ) {
+            effectivePcm = ArgusAudioCodec.padForWhisperMinWindow(pcm16kHz, numSamples);
+            effectiveSamples = effectivePcm.length;
         } else {
             effectivePcm = pcm16kHz;
             effectiveSamples = numSamples;
@@ -176,7 +169,7 @@ public final class LibArgusAudioTranscriptionModel implements AudioTranscription
         private boolean padShortAudioToOneSecond = true;
         private Path allowedMediaRoot;
         private boolean allowLocalFileMedia = false;
-        private long maxMediaBytes = LibArgusMediaSupport.DEFAULT_MAX_MEDIA_BYTES;
+        private long maxMediaBytes = ArgusMediaSecurity.DEFAULT_MAX_MEDIA_BYTES;
 
         public Builder audioContext(ArgusAudioContext audioContext) {
             this.audioContext = Objects.requireNonNull(audioContext, "audioContext");

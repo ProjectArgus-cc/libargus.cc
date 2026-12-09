@@ -4,6 +4,7 @@ import cc.projectargus.libargus.ArgusBackend;
 import cc.projectargus.libargus.ArgusContext;
 import cc.projectargus.libargus.ArgusContextConfig;
 import cc.projectargus.libargus.ArgusModel;
+import cc.projectargus.libargus.audio.ArgusAudioCodec;
 import cc.projectargus.libargus.internal.ArgusCommonValidation;
 import dev.langchain4j.data.audio.Audio;
 import dev.langchain4j.model.audio.TextToSpeechModel;
@@ -29,7 +30,7 @@ import java.util.concurrent.locks.ReentrantLock;
 public final class LibArgusTextToSpeechModel implements TextToSpeechModel, AutoCloseable {
 
     private static final int DEFAULT_VOICE_SEED = 42;
-    private static final int DEFAULT_MAX_SAMPLES = LibArgusAudioCodec.DEFAULT_TTS_SAMPLE_RATE_HZ * 30; // 30s @ 24kHz
+    private static final int DEFAULT_MAX_SAMPLES = ArgusAudioCodec.DEFAULT_TTS_SAMPLE_RATE_HZ * 30; // 30s @ 24kHz
 
     private final ArgusModel model;
     private final boolean ownsModel;
@@ -121,7 +122,7 @@ public final class LibArgusTextToSpeechModel implements TextToSpeechModel, AutoC
         }
         int seed = resolveVoiceSeed(request.voice());
         float[] pcm = synthesizePcm(text, seed);
-        byte[] wavBytes = LibArgusAudioCodec.encodeMonoPcm16Wav(pcm, sampleRate);
+        byte[] wavBytes = ArgusAudioCodec.encodeMonoPcm16Wav(pcm, sampleRate);
         Audio audio = Audio.builder()
             .binaryData(wavBytes)
             .mimeType("audio/wav")
@@ -149,6 +150,15 @@ public final class LibArgusTextToSpeechModel implements TextToSpeechModel, AutoC
         }
     }
 
+    /**
+     * Resolves a voice identifier to an integer native TTS seed.
+     *
+     * <p>Explicit integer strings are parsed directly (values {@code <= 0} intentionally request
+     * non-deterministic {@code LLAMA_DEFAULT_SEED} sampling natively). Non-numeric voice names are
+     * deterministically hashed into {@code [1, Integer.MAX_VALUE]}, ensuring strings whose
+     * {@link String#hashCode()} masks to {@code 0} (such as {@code "polygenelubricants"} or
+     * {@code "f5a5a608"}) never silently fall back to {@code LLAMA_DEFAULT_SEED}.
+     */
     int resolveVoiceSeed(String voice) {
         if (voice == null) {
             return defaultVoiceSeed;
@@ -164,7 +174,8 @@ public final class LibArgusTextToSpeechModel implements TextToSpeechModel, AutoC
         try {
             return Integer.parseInt(trimmed);
         } catch (NumberFormatException ignored) {
-            return trimmed.hashCode() & 0x7FFFFFFF;
+            int masked = trimmed.hashCode() & 0x7FFFFFFF;
+            return masked == 0 ? 1 : masked;
         }
     }
 
@@ -240,7 +251,7 @@ public final class LibArgusTextToSpeechModel implements TextToSpeechModel, AutoC
         private int defaultVoiceSeed = DEFAULT_VOICE_SEED;
         private final Map<String, Integer> namedVoiceSeeds = new LinkedHashMap<>();
         private int maxSamples = DEFAULT_MAX_SAMPLES;
-        private int sampleRate = LibArgusAudioCodec.DEFAULT_TTS_SAMPLE_RATE_HZ;
+        private int sampleRate = ArgusAudioCodec.DEFAULT_TTS_SAMPLE_RATE_HZ;
 
         public Builder model(ArgusModel model) {
             this.model = Objects.requireNonNull(model, "model");

@@ -3,6 +3,8 @@ package cc.projectargus.libargus.internal;
 import cc.projectargus.libargus.ArgusGenerationResult;
 import cc.projectargus.libargus.ArgusNativeException;
 import cc.projectargus.libargus.ArgusSamplerConfig;
+import cc.projectargus.libargus.text.ArgusStopSequenceDetector;
+import cc.projectargus.libargus.text.ArgusUtf8StreamDecoder;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Objects;
